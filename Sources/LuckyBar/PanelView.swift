@@ -33,6 +33,7 @@ struct PanelView: View {
             if showCPU {
                 UsageRow(icon: "cpu", title: "CPU", fraction: s.cpu, detail: nil)
             }
+            temperatureRow
             if showStatus {
                 if showMemory || showStorage || showCPU { Divider() }
                 statusRows
@@ -44,6 +45,23 @@ struct PanelView: View {
         .frame(width: 310)
         .typesetForAppLanguage()
         .id(language) // rebuilds every text as soon as the language changes
+    }
+
+    private var temperatureRow: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "thermometer").frame(width: 20)
+            Text(tr("Temperature", "温度")).fontWeight(.medium)
+            Spacer()
+            Text(temperatureText).monospacedDigit()
+                .foregroundColor(s.cpuTemp.map { $0 >= 85 } == true ? .red : .secondary)
+        }
+    }
+
+    private var temperatureText: String {
+        var parts: [String] = [s.cpuTemp.map { "CPU \(Int($0.rounded()))°" } ?? "CPU —"]
+        if let gpu = s.gpuTemp { parts.append("GPU \(Int(gpu.rounded()))°") }
+        if let rpm = s.fanRPM { parts.append(tr("\(rpm) RPM", "\(rpm) 转/分")) }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder private var statusRows: some View {

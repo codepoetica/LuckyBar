@@ -36,6 +36,9 @@ struct Snapshot: Equatable {
     var storage = Usage(used: 0, total: 0)
     var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
+    var cpuTemp: Double?
+    var gpuTemp: Double?
+    var fanRPM: Int?
     var power: PowerDetails? // read only while the panel is open
 }
 
@@ -47,6 +50,7 @@ final class SystemMonitor: ObservableObject {
     private var timer: Timer?
     private let cpuLoad = CPULoad()
     private var lastStorageRead: TimeInterval?
+    private var lastTemperatureRead: TimeInterval = -5
 
     /// Storage and the network name only appear in the panel and are slow to read,
     /// so they are left alone while it is closed.
@@ -73,6 +77,19 @@ final class SystemMonitor: ObservableObject {
         next.memory = Self.readMemory() ?? next.memory
         next.memoryPressure = Self.readMemoryPressure()
         next.cpu = cpuLoad.read() ?? next.cpu
+        // SMC readings change slowly and the user client call costs a round trip: every 5s is plenty.
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if uptime - lastTemperatureRead >= 5 {
+            lastTemperatureRead = uptime
+            let temperature = SMCTemperature.read()
+            next.cpuTemp = temperature.cpuTemp
+            next.gpuTemp = temperature.gpuTemp
+            next.fanRPM = temperature.fanRPM
+        } else {
+            next.cpuTemp = snapshot.cpuTemp
+            next.gpuTemp = snapshot.gpuTemp
+            next.fanRPM = snapshot.fanRPM
+        }
         if isPanelOpen || DesktopRingMode.current != .off || lastStorageRead == nil {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
             next.power = next.battery == nil ? nil : PowerDetails.read()
