@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     /// Shared by the island and (when enabled) the menu bar speed text; one sampler.
     private let islandSpeed = NetworkSpeed()
+    private let updateChecker = UpdateChecker()
     private var island: Island?
     private var statusItem: NSStatusItem!
     private var clickMonitor: Any?
@@ -46,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         meter.startLiveUpdates()
         updateSpeedSources()
+        updateChecker.checkIfNeeded()
         settingsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             // Deferred because this can arrive in the middle of a layout; see Island.
@@ -153,7 +155,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             monitor.isPanelOpen = true
             monitor.refresh()
             // The panel only exists while it is open; otherwise it would keep redrawing unseen.
-            let host = NSHostingController(rootView: PanelView(monitor: monitor, speed: islandSpeed, switcher: switcher))
+            let host = NSHostingController(rootView: PanelView(monitor: monitor, speed: islandSpeed,
+                                                               switcher: switcher, checker: updateChecker))
             host.sizingOptions = .preferredContentSize
             popover.contentViewController = host
             if switcher.isExpanded { switcher.scan() }

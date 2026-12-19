@@ -5,6 +5,7 @@ struct PanelView: View {
     @ObservedObject var monitor: SystemMonitor
     @ObservedObject var speed: NetworkSpeed
     let switcher: WiFiSwitcher
+    @ObservedObject var checker = UpdateChecker()
 
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
@@ -63,6 +64,17 @@ struct PanelView: View {
             if showStatus {
                 if showMemory || showStorage || showCPU { Divider() }
                 statusRows
+            }
+            if let version = checker.newerVersion {
+                Button {
+                    if let url = URL(string: "https://github.com/codepoetica/LuckyBar/releases") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Text(tr("LuckyBar \(version) available — click to update", "新版本 \(version) 可用 — 点击更新"))
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
             }
             Divider()
             footer
@@ -253,7 +265,7 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack {
-            CustomizeMenu()
+            CustomizeMenu(checker: checker)
             Spacer()
             Button(tr("Quit", "退出")) { NSApp.terminate(nil) }.buttonStyle(.plain)
         }
@@ -338,6 +350,7 @@ private struct UsageRow: View {
 
 /// The Customize menu, with the app version at the bottom.
 private struct CustomizeMenu: View {
+    let checker: UpdateChecker
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 
     @AppStorage("showMemory") private var showMemory = true
@@ -389,6 +402,7 @@ private struct CustomizeMenu: View {
                     Text(verbatim: "English").tag(AppLanguage.english)
                     Text(verbatim: "简体中文").tag(AppLanguage.chinese)
                 }
+                Button(tr("Check for Updates…", "检查更新…")) { checker.checkNow() }
             }
             Divider()
             Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(

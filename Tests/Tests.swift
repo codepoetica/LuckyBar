@@ -87,3 +87,12 @@ func testProcessCPUPercent() {
     expectEqual("zero delta is zero", ProcessSampler.cpuPercent(deltaMicros: 0, intervalMicros: 2_000_000), 0.0)
     expectTrue("zero interval skipped", ProcessSampler.cpuPercent(deltaMicros: 100, intervalMicros: 0) == nil)
 }
+
+func testVersionCompare() {
+    expectEqual("numeric compare", VersionCompare.compare("0.10.0", "0.9.0"), ComparisonResult.orderedDescending)
+    expectEqual("equal", VersionCompare.compare("0.3.0", "0.3.0"), ComparisonResult.orderedSame)
+    expectEqual("v prefix tolerated", VersionCompare.compare("v0.4", "0.4.0"), ComparisonResult.orderedSame)
+    expectEqual("missing segment is zero", VersionCompare.compare("0.3", "0.3.0"), ComparisonResult.orderedSame)
+    expectEqual("non-numeric is zero", VersionCompare.compare("x.y", "0.1.0"), ComparisonResult.orderedAscending)
+    expectEqual("empty is zero", VersionCompare.compare("", "0.1"), ComparisonResult.orderedAscending)
+}
