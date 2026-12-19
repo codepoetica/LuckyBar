@@ -65,6 +65,23 @@
 - **G6 第三方隐藏**：面板「状态栏」区下半部分：枚举到的第三方图标列表（图标截图 + App 名），复选框隐藏/显示；AX 停放坐标持久化；`NSStatusItemWindowsDidChange` 类通知触发重扫描
 - **G7 持久化**：隐藏清单存 UserDefaults；启动时 + 收到状态栏变化通知时重放；「恢复默认」清空清单并复位全部窗口与 defaults
 
+## 本机实测清单（2026-12-20，AX 枚举，iMac18,3 / 13.7.8）
+
+AX 枚举已在用户机器上完整跑通（辅助功能权限已授）——G6 的枚举可行性已实证，剩余风险仅在"写入窗口位置"。
+
+| # | 归属进程 | 图标（AX 描述） | 收敛路径 |
+|---|---------|----------------|---------|
+| 1 | ControlCenter | 时钟 | AX 停放（时钟即 ControlCenter 窗口，可藏；推翻"时钟藏不掉"初判） |
+| 2 | ControlCenter | 控制中心 | AX 停放 或 defaults `NSStatusItem Visible ControlCenter` |
+| 3 | ControlCenter | Wi‑Fi | defaults（G1）或 AX 停放 |
+| 4 | ControlCenter | 播放中 | defaults（G1）或 AX 停放（功能由 G3 吸收） |
+| 5 | SystemUIServer | Siri | 系统设置/AX 停放 |
+| 6 | SystemUIServer | 状态菜单（待识别归属） | AX 停放；实现期先读其内容识别 |
+| 7 | Spotlight | 搜索 | 系统设置/AX 停放 |
+| 8-24 | 第三方 ×17+ | cc-switch、PasteManager、tauri-app、Ghost-Downloader-3、Manico、搜狗拼音(TextInputMenuAgent)、OpenVPN Connect、cloud-drive-ui、Karabiner、WeChat、Qoder、抖音、clash-verge、ToDesk、Multica、短剧播放器、DingTalk | AX 停放（G6），面板逐个开关 |
+
+注：声音/蓝牙/电池/专注图标当前未显示（桌面机无电池；Ventura 蓝牙项默认不挂；声音默认隐藏），G1 的 defaults 键位仍需 spike 以覆盖"用户日后打开"的场景。搜狗拼音可另行评估用 TIS 公开 API 做成面板输入源切换区（可选吸收项，默认不做）。
+
 ## 留给实现者的决定
 
 - defaults 键位实测矩阵（spike 产出）、AX 停放坐标算法（如 y = -50 排队）、MediaRemote 桥接写法、蓝牙电量键位（Apple 特有 service characteristic）、控制中心 AX 菜单树适配
