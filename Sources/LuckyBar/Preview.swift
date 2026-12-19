@@ -5,6 +5,7 @@ import SwiftUI
 enum Preview {
     static func write(to folder: URL) {
         let monitor = SystemMonitor()
+        monitor.isPanelOpen = true // the panel preview shows the panel-open rows
         RunLoop.main.run(until: Date().addingTimeInterval(2.6)) // CPU load needs two samples
         print(monitor.snapshot)
 
@@ -12,7 +13,9 @@ enum Preview {
             Snapshot(battery: Battery(level: level, isCharging: charging, isPluggedIn: charging),
                      wifi: wifi, volume: volume)
         }
-        let states = [monitor.snapshot,
+        let noDeviceState = Snapshot(battery: Battery(level: 0.7, isCharging: false, isPluggedIn: false),
+                             wifi: .noDevice, volume: 0.5)
+        let states = [noDeviceState, monitor.snapshot,
                       sample(1, .connected(bars: 3, rssi: -50), 1),
                       sample(0.6, .connected(bars: 2, rssi: -70), 0.5),
                       sample(0.75, charging: true, .connected(bars: 3, rssi: -50), 0.75),
@@ -21,7 +24,8 @@ enum Preview {
                       sample(0.15, .connected(bars: 1, rssi: -80), 0.3),
                       Snapshot(battery: Battery(level: 0.55, isCharging: false, isPluggedIn: false, isLowPowerMode: true),
                                wifi: .connected(bars: 3, rssi: -50), volume: 0.75),
-                      sample(0.8, .off, 0)]
+                      sample(0.8, .off, 0),
+sample(0.8, .off, 0)]
         save(HStack(spacing: 24) {
             ForEach(states.indices, id: \.self) { i in
                 VStack(spacing: 12) {
@@ -30,6 +34,19 @@ enum Preview {
                 }
             }
         }.padding(24), to: folder.appendingPathComponent("icons.png"))
+        // Desktop machines: no battery, the ring shows disk usage (or CPU) instead.
+        let desktopStates = [0.2, 0.6, 0.85, 0.95].map { fraction in
+            Snapshot(battery: nil, wifi: .connected(bars: 3, rssi: -50), volume: 0.5,
+                     storage: Usage(used: fraction * 100, total: 100))
+        }
+        save(HStack(spacing: 24) {
+            ForEach(desktopStates.indices, id: \.self) { i in
+                VStack(spacing: 12) {
+                    Image(nsImage: StatusIcon.image(for: desktopStates[i])).resizable().frame(width: 100, height: 100)
+                    Image(nsImage: StatusIcon.image(for: desktopStates[i]))
+                }
+            }
+        }.padding(24), to: folder.appendingPathComponent("icons-desktop.png"))
         let flashes = [DeviceFlash(symbol: "airpods", amount: 1), DeviceFlash(symbol: "airpodspro", amount: 1),
                        DeviceFlash(symbol: "airpodsmax", amount: 1), DeviceFlash(symbol: "headphones", amount: 1),
                        DeviceFlash(symbol: "airpodspro", amount: 0.5)]
@@ -54,6 +71,19 @@ enum Preview {
                 }
             }
         }.padding(16), to: folder.appendingPathComponent("launch.png"))
+        // Menu-bar speed text band: reserved width must fit the widest readings.
+        let speedTexts = ["↓43K ↑3.3M", "↓1.2M ↑88K", "↓999K ↑999M"]
+        save(HStack(spacing: 24) {
+            ForEach(speedTexts, id: \.self) { text in
+                VStack(spacing: 12) {
+                    let image = StatusIcon.image(for: sample(0.75, charging: false, .connected(bars: 3, rssi: -50), 0.75),
+                                                 reservedWidth: ActivityMeterView.width(for: .both) + 58,
+                                                 speedText: text)
+                    Image(nsImage: image).resizable().frame(width: 150, height: 100)
+                    Image(nsImage: image)
+                }
+            }
+        }.padding(24), to: folder.appendingPathComponent("speedtext.png"))
         saveMeters(to: folder.appendingPathComponent("meters.png"))
         let speed = NetworkSpeed()
         speed.start()
@@ -66,7 +96,7 @@ enum Preview {
              to: folder.appendingPathComponent("island.png"))
         speed.stop()
         let switcher = WiFiSwitcher()
-        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
         // Re-selecting the current output proves the call works without changing the sound.
         print("outputs", monitor.snapshot.outputs.map { "\($0.name) [\($0.symbol)]" },
               "reselect current:", AudioVolume().select(monitor.snapshot.currentOutput))
@@ -74,7 +104,7 @@ enum Preview {
         UserDefaults.standard.set(true, forKey: "expandOutputs")
         let wasPowerExpanded = UserDefaults.standard.bool(forKey: "expandPower")
         UserDefaults.standard.set(true, forKey: "expandPower")
-        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
         UserDefaults.standard.set(wasExpanded, forKey: "expandOutputs")
         UserDefaults.standard.set(wasPowerExpanded, forKey: "expandPower")
         switcher.isExpanded = true
@@ -83,7 +113,7 @@ enum Preview {
             WiFiNetwork(ssid: "Cafe", rssi: -70, isSaved: false, isOpen: true, isEnterprise: false),
             WiFiNetwork(ssid: "Neighbor", rssi: -82, isSaved: false, isOpen: false, isEnterprise: false)]
         switcher.passwordPrompt = "Neighbor"
-        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("wifi.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("wifi.png"))
     }
 
     /// Renders the bars' real layers, as the menu bar shows them, at 4x.

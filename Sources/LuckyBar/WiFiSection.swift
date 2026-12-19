@@ -10,7 +10,8 @@ struct WiFiSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { switcher.toggleExpanded() } } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: state == .off ? "wifi.slash" : "wifi").frame(width: 20)
+                    Image(systemName: state == .noDevice ? "wifi.exclamationmark"
+                            : state == .off ? "wifi.slash" : "wifi").frame(width: 20)
                     Text("Wi-Fi").fontWeight(.medium)
                     Spacer()
                     Text(summary).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -30,27 +31,33 @@ struct WiFiSection: View {
     private var summary: String {
         switch state {
         case .off: return tr("Off", "已关闭")
+        case .noDevice: return tr("No Wi-Fi device", "无 Wi-Fi 设备")
         case .disconnected: return tr("Not connected", "未连接")
         case .connected: return currentSSID ?? tr("Connected", "已连接")
         }
     }
 
     @ViewBuilder private var details: some View {
-        HStack {
-            Toggle("Wi-Fi", isOn: Binding(get: { state != .off },
-                                          set: { switcher.setPower($0, completion: refresh) }))
-                .toggleStyle(.switch).controlSize(.mini).labelsHidden()
-            Text(state == .off ? tr("Off", "已关闭") : tr("On", "已打开")).foregroundStyle(.secondary)
-            Spacer()
-            if switcher.isScanning {
-                ProgressView().controlSize(.small)
-            } else if state != .off {
-                Button(action: switcher.scan) { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.plain).accessibilityLabel(tr("Scan again", "重新扫描"))
+        if state != .noDevice {
+            HStack {
+                Toggle("Wi-Fi", isOn: Binding(get: { state != .off },
+                                              set: { switcher.setPower($0, completion: refresh) }))
+                    .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                Text(state == .off ? tr("Off", "已关闭") : tr("On", "已打开")).foregroundStyle(.secondary)
+                Spacer()
+                if switcher.isScanning {
+                    ProgressView().controlSize(.small)
+                } else if state != .off {
+                    Button(action: switcher.scan) { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.plain).accessibilityLabel(tr("Scan again", "重新扫描"))
+                }
             }
+        } else {
+            Text(tr("This Mac has no Wi-Fi hardware.", "这台 Mac 没有 Wi-Fi 网卡。"))
+                .font(.caption).foregroundStyle(.secondary)
         }
-        if !switcher.canReadNames, currentSSID == nil { permission }
-        if state != .off {
+        if !switcher.canReadNames, currentSSID == nil, state != .noDevice { permission }
+        if state != .off && state != .noDevice {
             if switcher.networks.isEmpty {
                 Text(switcher.isScanning ? tr("Looking for networks…", "正在查找网络…") : tr("No networks found", "未找到网络"))
                     .font(.caption).foregroundStyle(.secondary)
@@ -100,7 +107,12 @@ struct WiFiSection: View {
                 } else {
                     if network.hasPassword { Text(tr("Remembered", "已记住")).font(.caption).foregroundStyle(.secondary) }
                     if !network.isOpen { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
-                    Image(systemName: "wifi", variableValue: network.rssi >= -65 ? 1 : network.rssi >= -75 ? 0.6 : 0.3)
+                    // variableValue images are macOS 13+; older systems get the plain glyph.
+                    if #available(macOS 13, *) {
+                        Image(systemName: "wifi", variableValue: network.rssi >= -65 ? 1 : network.rssi >= -75 ? 0.6 : 0.3)
+                    } else {
+                        Image(systemName: "wifi")
+                    }
                 }
             }
             .frame(height: 28)

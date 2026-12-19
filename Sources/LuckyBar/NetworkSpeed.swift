@@ -6,6 +6,9 @@ import Foundation
 final class NetworkSpeed: ObservableObject {
     @Published private(set) var down = 0.0 // bytes per second
     @Published private(set) var up = 0.0
+    /// Last 60 down readings for the panel sparkline; oldest first, dropped when over.
+    @Published private(set) var history: [Double] = []
+    private static let historyLimit = 60
 
     private var timer: Timer?
     private var last: (totals: [String: (received: UInt64, sent: UInt64)], time: TimeInterval)?
@@ -25,23 +28,30 @@ final class NetworkSpeed: ObservableObject {
         last = nil
         down = 0
         up = 0
+        history = []
     }
 
-    private func sample() {
-        let now = ProcessInfo.processInfo.systemUptime
-        let totals = Self.readTotals()
+    func sample() {
+        sample(totals: Self.readTotals(), now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Injectable core: the timer feeds live sysctl data, tests feed canned counters.
+    func sample(totals: [String: (received: UInt64, sent: UInt64)], now: TimeInterval) {
+        let previous = last
         defer { last = (totals, now) }
-        guard let last, now > last.time else { return }
+        guard let previous, now > previous.time else { return }
         var received: UInt64 = 0, sent: UInt64 = 0
         for (name, t) in totals {
             // Skip interfaces that just appeared or whose counters were reset.
-            guard let old = last.totals[name], t.received >= old.received, t.sent >= old.sent else { continue }
+            guard let old = previous.totals[name], t.received >= old.received, t.sent >= old.sent else { continue }
             received += t.received - old.received
             sent += t.sent - old.sent
         }
-        let newDown = Double(received) / (now - last.time), newUp = Double(sent) / (now - last.time)
+        let newDown = Double(received) / (now - previous.time), newUp = Double(sent) / (now - previous.time)
         if newDown != down { down = newDown }
         if newUp != up { up = newUp }
+        history.append(newDown)
+        if history.count > Self.historyLimit { history.removeFirst(history.count - Self.historyLimit) }
     }
 
     /// 64-bit byte counters of the physical interfaces (en*). VPN and proxy tunnels are left out
