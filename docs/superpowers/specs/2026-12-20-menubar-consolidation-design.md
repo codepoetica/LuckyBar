@@ -1,0 +1,79 @@
+# 状态栏收敛（Menu Bar Consolidation）— 设计文档
+
+日期：2026-12-20 · 分支：将基于 `main`（v0.3.1 之后）新开迭代分支 · 前置：v0.3.1 终审修复已发布
+
+## 背景与意图
+
+状态栏图标太多。LuckyBar 的设计初衷就是聚合（电池环/Wi-Fi/音量点），目标是让**状态栏收敛到只留 LuckyBar 一个图标 + 时钟**：系统控制中心系图标一键隐藏，功能吸收进面板；第三方 App 图标按 Bartender 的方式藏（用户已拍板）；被藏的任何图标都能一键恢复。
+
+## 目标 / 非目标 / 反目标
+
+**目标**
+- G1 一键收敛：`defaults` 隐藏所有控制中心系系统图标（Wi-Fi/声音/蓝牙/专注/正在播放/Siri/Spotlight/Time Machine）+ `killall ControlCenter` 生效，全程可一键恢复
+- G2 蓝牙面板区：设备列表（名称/电量/连接状态）、连接、断开、开关蓝牙（IOBluetooth）
+- G3 正在播放区：当前曲目 + 播放/暂停/上/下一首（MediaRemote 私有框架，仅 ad-hoc 分发因此可行）
+- G4 亮度滑杆：内置显示器亮度（Intel iMac 走 IOKit IODisplaySetFloatParameter 半公开路径）
+- G5 专注模式开关：辅助功能 API 自动操作控制中心菜单（不用私有框架；首次使用引导授辅助功能权限）
+- G6 第三方图标隐藏（Bartender 方式）：辅助功能权限 + AX 枚举状态栏图标窗口，用户勾选后把窗口停放到屏外；面板里列出已藏项，逐个可恢复
+- G7 持久化：隐藏状态落盘，新图标出现时可再次收敛（监听状态栏窗口变化）
+
+**非目标**
+- 时钟隐藏（只能调格式，隐藏是 Bartender 私有 hack 的延伸，不做）
+- 吸收第三方 App 的**功能**（ToDesk 远控等无公开 API，见边界讨论）
+- Bartender 式多级悬浮条/拖拽排序 UI（只做"隐藏 + 面板恢复列表"）
+- 公证、Sparkle（延续既有非目标）
+
+**反目标（出现即算失败）**
+- 任何被藏图标无法恢复（恢复路径必须永远可达：面板 + 恢复默认按钮）
+- 辅助功能权限未授予时功能静默失效（必须显式引导）
+- macOS 升级后 AX 机制失效导致图标永久丢失（停放 = 窗口移位，非删除，重启系统即自然恢复）
+
+## 约束
+
+- 延续全部 v0.3.1 约束（零依赖、swiftc 本地构建、tr() 双语、ad-hoc、12+ 下限）
+- 辅助功能权限（AXManualAccessibility 风格引导）只在 G5/G6 需要；G1 无需任何权限
+- defaults 键在 Ventura Intel 上的有效性必须先 spike 实测（键名历版有变），不可凭文档
+- 私有框架（MediaRemote）以手工桥接接头形式使用，不引入第三方库
+
+## 方案取舍（大结构决策）
+
+### 系统图标隐藏
+- ✅ `defaults -currentHost write com.apple.controlcenter "NSStatusItem Visible <key>"` + `killall ControlCenter`：无权限要求、官方同款机制（控制中心设置页就是写这些键）
+- ✗ AppleScript/UI 脚本点系统设置：更脆弱
+- ⚠️ 键名集（Sound/Battery/WiFi/Bluetooth/FocusMode/NowPlaying/Siri/Spotlight/TimeMachine）以 spike 实测为准，文档键名仅作起点
+
+### 蓝牙
+- ✅ IOBluetooth（10.x 起标记 deprecated 但功能完整，Intel 上广泛使用）：设备枚举/连接/断开 + `IOBluetoothPreferenceSetControllerPowerState` 开关
+- ✗ CoreBluetooth（BLE only，覆盖不了经典设备如鼠标耳机）
+
+### 专注模式
+- ✅ AX 自动化控制中心菜单（AXUIElement 点按 + 菜单导航）：无私有框架，代价是辅助功能权限 + 菜单结构变化时需适配
+- ✗ 私有 FocusKit/MTPrivateFrameworks：更新即碎，拒绝
+
+### 第三方图标隐藏
+- ✅ AX 枚举状态栏 status item 窗口（Ice 开源同款机制）→ 选中项的窗口 AXPosition 移到屏外停车位，恢复 = 移回原位（记录原始坐标）
+- ✗ NSStatusBar server 私有 API 操作他人进程（更脆弱）
+- 边界：只能"藏/恢复窗口位置"，不能移动图标进 LuckyBar 面板（窗口归属权限制，已与用户讨论确认）
+
+## 功能设计（要点）
+
+- **G1 一键收敛/恢复**：面板新增「状态栏」区（或自定菜单项）：列出每个系统图标的开关（当前可见性从 defaults 读），批量收敛/全部恢复按钮；写完 `killall ControlCenter`
+- **G2 蓝牙区**：面板 Wi-Fi 区同款交互——设备行（图标+名称+电量+状态），点击连接/断开；顶部蓝牙电源开关；已连接设备沿用现有 BluetoothAudio 闪烁联动
+- **G3 正在播放**：面板行：曲名（截断）+ 播放/暂停 + 上一/下一首按钮；`MRMediaRemoteGetNowPlayingInfo` 轮询 2s 复用主循环； bridging header 增加 MediaRemote 声明
+- **G4 亮度滑杆**：声音/亮度同款滑杆行；`IOService` 显示器 IODisplayGet/SetFloatParameter；外置显示器（DDC）不做
+- **G5 专注开关**：面板开关行；首次点击 → 检测 AX 权限 → 未授则弹引导（打开系统设置对应页）；切换 = AX 点控制中心专注图标 + 菜单项确认；状态读取同路径（或 NSDistributedNotification "com.apple.controlcenterDidChange"）
+- **G6 第三方隐藏**：面板「状态栏」区下半部分：枚举到的第三方图标列表（图标截图 + App 名），复选框隐藏/显示；AX 停放坐标持久化；`NSStatusItemWindowsDidChange` 类通知触发重扫描
+- **G7 持久化**：隐藏清单存 UserDefaults；启动时 + 收到状态栏变化通知时重放；「恢复默认」清空清单并复位全部窗口与 defaults
+
+## 留给实现者的决定
+
+- defaults 键位实测矩阵（spike 产出）、AX 停放坐标算法（如 y = -50 排队）、MediaRemote 桥接写法、蓝牙电量键位（Apple 特有 service characteristic）、控制中心 AX 菜单树适配
+- 实现顺序建议：spike → G1 → G2 → G6 → G3 → G4 → G5 → G7（权限类功能放后，先交付零权限部分）
+
+## 验证方式
+
+1. 本机 iMac 实测：一键收敛后截图对比状态栏图标数；恢复后逐一回归
+2. defaults 键 spike 矩阵作为 G1 的测试依据
+3. AX 类功能（G5/G6）以辅助功能权限授权后的实测为准；未授权时验证引导流程
+4. 单测沿用 Tests/ harness：收敛键名矩阵、恢复逻辑、隐藏清单持久化可纯逻辑测试
+5. `--preview` 样张：面板新增区（蓝牙/正在播放/亮度/专注/状态栏管理）的静态渲染
