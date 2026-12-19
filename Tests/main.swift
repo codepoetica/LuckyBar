@@ -31,6 +31,10 @@ testSpeedHistory()
 testVolumesSelect()
 testProcessCPUPercent()
 testVersionCompare()
+testSpeedBandWidth()
+testIntervalObserver()
+testSMCPlausibilityClamp()
+testUpdateCheckThrottle()
 // Later tasks append their testXxx() calls here.
 
 exit(failures == 0 ? 0 : 1)

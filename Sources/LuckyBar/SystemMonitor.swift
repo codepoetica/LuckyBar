@@ -59,6 +59,9 @@ final class SystemMonitor: ObservableObject {
     private let processSampler = ProcessSamplerState()
     private var lastStorageRead: TimeInterval?
     private var lastTemperatureRead: TimeInterval = -5
+    /// The interval the poll timer currently runs at (for tests and sanity checks).
+    private(set) var activeInterval: TimeInterval = 2
+    private var intervalObserver: NSObjectProtocol?
 
     /// Storage and the network name only appear in the panel and are slow to read,
     /// so they are left alone while it is closed.
@@ -70,6 +73,10 @@ final class SystemMonitor: ObservableObject {
         mic.onChange = { [weak self] in self?.refreshMic() }
         refreshMic() // microphone; later changes arrive through onChange
         refresh()
+        intervalObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.applyStoredInterval()
+        }
         restartTimer()
     }
 
@@ -82,6 +89,7 @@ final class SystemMonitor: ObservableObject {
     private func restartTimer() {
         timer?.invalidate()
         let interval = Self.storedInterval()
+        activeInterval = interval
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = interval * 0.2
         // Default mode only: the timer pauses while a menu is open. Each refresh redraws the panel,
@@ -90,11 +98,10 @@ final class SystemMonitor: ObservableObject {
         self.timer = timer
     }
 
-    /// Stores the interval and rebuilds the poll timer on the next main-loop turn.
-    func setInterval(_ seconds: TimeInterval) {
-        guard [1.0, 2.0, 5.0].contains(seconds) else { return }
-        UserDefaults.standard.set(seconds, forKey: "refreshInterval")
-        DispatchQueue.main.async { self.restartTimer() }
+    /// The Customize picker writes UserDefaults through @AppStorage; follow it here.
+    private func applyStoredInterval() {
+        let stored = Self.storedInterval()
+        if Int(stored) != Int(activeInterval) { restartTimer() }
     }
 
     func refresh() {
@@ -119,14 +126,14 @@ final class SystemMonitor: ObservableObject {
             next.gpuTemp = snapshot.gpuTemp
             next.fanRPM = snapshot.fanRPM
         }
-        if isPanelOpen || DesktopRingMode.current != .off || lastStorageRead == nil {
+        if isPanelOpen {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
             next.power = next.battery == nil ? nil : PowerDetails.read()
-            if isPanelOpen {
-                next.topProcesses = processSampler.sample(now: ProcessInfo.processInfo.systemUptime)
-            } else {
-                next.topProcesses = snapshot.topProcesses
-            }
+            next.topProcesses = processSampler.sample(now: ProcessInfo.processInfo.systemUptime)
+        }
+        // Desktops without a battery also need storage while the panel is closed (desktop ring),
+        // but laptops must not pay the heavy AppleSmartBattery read every poll (review Important 3).
+        if isPanelOpen || (DesktopRingMode.current != .off && next.battery == nil) || lastStorageRead == nil {
             let now = ProcessInfo.processInfo.systemUptime
             if lastStorageRead.map({ now - $0 >= 30 }) ?? true {
                 next.storage = Self.readStorage() ?? next.storage

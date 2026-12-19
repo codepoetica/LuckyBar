@@ -66,6 +66,15 @@ enum StatusIcon {
         return image
     }
 
+    /// Width of a speed text in the drawing font (9pt on screen).
+    static func speedBandTextWidth(_ text: String) -> CGFloat {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 7.5, weight: .semibold)
+        return (text as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    /// Band width: holds the widest reading ("↓999K ↑999M") plus padding.
+    static let speedBandWidth: CGFloat = speedBandTextWidth("↓999K ↑999M") + 6
+
     /// Live network speed trailing in the reserved area: "↓43K ↑3.3M", 9pt on screen.
     /// (The context is scaled by displaySize/side, hence the 7.5pt font.)
     private static func drawSpeedText(_ text: String, ink: NSColor, reservedWidth: CGFloat) {

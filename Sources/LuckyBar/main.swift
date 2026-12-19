@@ -88,18 +88,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.button?.setAccessibilityLabel(tr("Battery, Wi-Fi and volume", "电池、Wi-Fi 和音量"))
     }
 
-    /// The speed sampler runs while the island is shown or the menu bar wants speed text.
+    /// The speed sampler runs while the island is shown, the menu bar wants speed text,
+    /// or the panel is open (its Network row reads the same sampler).
     private func updateSpeedSources() {
         let menuBarSpeed = UserDefaults.standard.bool(forKey: "menuBarSpeed")
         let islandShown = UserDefaults.standard.string(forKey: Island.positionKey)
             .flatMap(IslandPosition.init(rawValue:)) != .off
-        if menuBarSpeed || islandShown { islandSpeed.start() } else { islandSpeed.stop() }
+        if menuBarSpeed || islandShown || popover.isShown { islandSpeed.start() } else { islandSpeed.stop() }
     }
 
     private func drawIcon(_ snapshot: Snapshot) {
         let style = MeterStyle.current
         let menuBarSpeed = UserDefaults.standard.bool(forKey: "menuBarSpeed")
-        let speedWidth: CGFloat = menuBarSpeed ? 58 : 0
+        let speedWidth: CGFloat = menuBarSpeed ? StatusIcon.speedBandWidth : 0
         meter.extraWidth = speedWidth
         statusItem.button?.image = StatusIcon.image(for: snapshot, flash: flash,
                                                     reservedWidth: ActivityMeterView.width(for: style) + speedWidth,
@@ -164,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             watchForOutsideClicks()
+            updateSpeedSources()
         }
     }
 
@@ -189,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard !popover.isShown else { return } // reopened while it was still closing
         popover.contentViewController = nil
         monitor.isPanelOpen = false
+        updateSpeedSources()
     }
 }
 
