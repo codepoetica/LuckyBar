@@ -72,30 +72,32 @@
 ## 功能设计
 
 ### P0 基线
-- `scripts/build-app.sh`：swiftc 直编（ Sources/LuckyBar/*.swift ）→ 组装 .app（Resources: AppIcon.icns + *.lproj；Info.plist）→ `codesign --force --sign -`；参数 `--universal` 尝试 `-arch x86_64 -arch arm64`（本机若不支持 arm64 交叉则警告并退回 x86_64-only）
+- `scripts/build-app.sh`：swiftc 直编（ Sources/LuckyBar/*.swift ）→ 组装 .app（Resources: AppIcon.icns + *.lproj；Info.plist）→ `codesign --force --sign -`；`--universal` 用两条 per-arch 构建（`swiftc -target x86_64-apple-macos13` + `-target arm64-apple-macos13`）再 `lipo` 合并（builder check 实测可行，全量编译 ~28s；Swift 5.8.1 CLT **不接受** `-arch x86_64 -arch arm64` 多值参数）。上游 `build.sh`（调用 swift build）在本机不可用，保留不动以维持上游 parity
 - Bundle ID 从 `local.luckybar` 改为 `com.codepoetica.luckybar`（login helper 需要正式 id；UserDefaults 会重置，fork 首发可接受）
 - 提交已有的两个 CLT 兼容补丁（已在分支首提交 470cdc9）
 
 ### P1 CI (G1)
 - `.github/workflows/release.yml`：on push tag `v*` → macos runner → SwiftPM universal 构建（`swift build -c release --arch x86_64 --arch arm64`）→ 沿用上游 `package.sh` 打 dmg（命名 `LuckyBar-universal-<ver>.dmg`）→ `softprops/action-gh-release` 或 gh CLI 附加到 Release
+- **版本 ritual**：Info.plist 的 `CFBundleShortVersionString` 是唯一事实源——发版提交手动 bump，tag `vX.Y.Z` 必须与之一致，CI 断言相等否则 fail loudly；Release 只由 CI 发布（无 prerelease，保证 `releases/latest` 语义）
 - DMG 内附简短 README（Intel 用户首次打开需 System Settings → Privacy & Security → Open Anyway）
 
 ### A1 桌面圆环 (G3)
 - 新设置 `desktopRingMode`：`disk`（默认）| `cpu` | `off`
 - `StatusIcon.drawBattery` 泛化为 `drawRing(fraction:color:)`；无 battery 时按模式取 `snapshot.storage.fraction` / `snapshot.cpu`；阈值配色与面板 UsageRow 一致（≥0.75 橙、≥0.9 红）；不画 power-gap/百分比/bolt（无电池语义）
-- 桌面机判定 = `snapshot.battery == nil`（Battery 读取在桌面机返回 nil，已有行为）
+- 桌面机判定 = `snapshot.battery == nil`（Battery 读取在桌面机返回 nil，已有行为）；disk 模式需要 storage 数据——`SystemMonitor` 的 storage 读取从「仅面板打开」放宽为「面板打开或 desktopRingMode != off」（仍 30 秒缓存，builder check 确认 staleness 可接受）
 
 ### A2 图标网速 (G4)
 - `NetworkSpeed` 实例上移到 `AppDelegate` 持有（当前 Island 私有自建），Island 与图标共用同一实例；`menuBarSpeed` 开启或 Island 可见时 `start()`，两者都关时 `stop()`
 - `StatusIcon.image` 新增可选网速文字带：等宽数字 9pt，`↓43K ↑3.3M`（复用 `IslandView.shortFormat`），固定预留宽度（防抖动），排在 ActivityMeter 条之外的最右
-- Customize 增加「菜单栏网速」开关
+- Customize 增加「菜单栏网速」开关；`menuBarSpeed` 默认 **off**（不改变现有 Apple silicon 用户的图标，反目标约束）；面板新增行（网络/麦克风）默认 on，对齐现有 `showMemory`/`showStorage`/`showCPU`
 
 ### A3 温度/风扇 (G5)
 - 新文件 `SMCTemperature.swift`：IOKit `AppleSMC` user client 封装；`cpuTemp` / `gpuTemp` / `fanRPM` 三个只读值，5 秒缓存；键探测失败返回 nil（面板显示「—」）
 - 面板在 CPU 行下新增一行：CPU/GPU 温度 + 风扇转速；CPU ≥ 85°C 时该行数值变红
 
 ### B1 Top 进程 (G6)
-- `SystemMonitor`：仅面板打开时采样 `proc_listallpids` + `proc_pidinfo`（task ticks delta 计 CPU%、phys_footprint 记内存），快照新增 `topProcesses: [(name, cpu, mem)]` 取 CPU 前 3（排除自身与 WindowServer 等 idle 噪声由实现者定夺）
+- **作用域（builder check 实证后定稿）：仅当前用户进程**。无 entitlement 的 ad-hoc 应用读 root/其他用户进程的 `PROC_PIDTASKINFO` 一律 EPERM（launchd/WindowServer 实测）；`ps`/`top` 能看全靠 Apple 签发的 `com.apple.system-task-ports.read`。按约束（零依赖、不拖慢轮询）否掉「`top -l 2` 子进程解析」与「特权 helper」两条替代路。面板标签写明「当前用户进程」，避免"看起来坏掉了"；原「排除 WindowServer 噪声」条目作废（读不到即无需排除）
+- `SystemMonitor`：仅面板打开时采样 `proc_listallpids` + `proc_pidinfo`（task ticks delta 计 CPU%、phys_footprint 记内存），快照新增 `topProcesses: [(name, cpu, mem)]` 取 CPU 前 3
 - 面板：CPU 行下方紧凑列表（进程名 + CPU% + 内存）
 
 ### B2 多卷磁盘 (G7)
@@ -107,20 +109,21 @@
 
 ### B4 麦克风 (G9)
 - `AudioVolume` 泛化支持 input scope：默认输入设备的音量与静音；快照新增 `mic` 字段
-- 面板：音量行下新增麦克风行（图标/滑杆/静音按钮，样式与输出行一致）；无输入设备时显示「—」
+- 面板：音量行下新增麦克风行（图标/滑杆/静音按钮，样式与输出行一致）；输入设备存在但无软件音量控件时，文案对齐输出行的「无法调节音量」；无输入设备时显示「—」
 
 ### C1 检查更新 (G10)
-- `UpdateChecker.swift`：启动时（UserDefaults 节流，7 天一次）+ Customize 菜单「检查更新」手动触发；GET `api.github.com/repos/codepoetica/LuckyBar/releases/latest`（未认证）；版本号字典序比较 `CFBundleShortVersionString`；有新版 → 面板 footer 上方一行提示 + 点击打开 Releases 页
+- `UpdateChecker.swift`：启动时（UserDefaults 节流，7 天一次）+ Customize 菜单「检查更新」手动触发；探测 `github.com/codepoetica/LuckyBar/releases/latest` 的 302 `Location` 尾段取 tag（builder check 实证：本机出口 IP 对 api.github.com 长期 403 限流，302 探测不受限）；404/无 Release = 「无更新」（fork 当前零 Release）；版本比较**数值感知**（0.10.0 > 0.9.0）；请求失败静默；有新版 → 面板 footer 上方一行提示 + 点击打开 Releases 页
 
 ### C2 刷新频率 (G11)
 - `refreshInterval`：1 | 2 | 5 秒（默认 2），Customize Picker；SystemMonitor 重建 timer；Island 网速采样独立保持 1 秒
 
 ### C3 无 Wi-Fi 网卡 (G12)
-- `WiFi` 枚举新增 `noDevice`（`CWWiFiClient.interface() == nil` 且未开启 Wi-Fi 电源的机器）；图标中央不绘制 Wi-Fi；面板 Wi-Fi 区显示「无 Wi-Fi 设备」替代控件
+- `WiFi` 枚举新增 `noDevice`（判定 = `CWWiFiClient.shared().interface() == nil`）；图标中央不绘制 Wi-Fi；面板 Wi-Fi 区显示「无 Wi-Fi 设备」替代控件
 
 ### P3 macOS 12 下限 (G2)
 - `LSMinimumSystemVersion` 12.0；`Package.swift` platforms `.macOS(.v12)`
-- 登录自启分流：13+ 保持 `SMAppService`；12 走 `SMLoginItemSetEnabled` + helper（`Support/LoginHelper/main.swift` → 编译产物放 `Contents/Library/LoginItems/com.codepoetica.luckybar.helper`，LSUIElement，职责仅"若 app 未运行则拉起"）；构建脚本与 CI 同步产出 helper
+- 登录自启分流：13+ 保持 `SMAppService`；12 走 `SMLoginItemSetEnabled` + helper **.app bundle**（`Contents/Library/LoginItems/com.codepoetica.luckybar.helper.app`，自带 Info.plist：CFBundleIdentifier 同 `SMLoginItemSetEnabled` 参数、LSUIElement；universal、ad-hoc 签名；职责仅「app 未运行则拉起」——launchd 只拉 bundle，裸 Mach-O 不会被启动）；构建脚本与 CI 同步产出 helper；**回退条款仅在 helper 实证不可靠时触发**（保持 13 下限并在 Release 说明）
+- **12 下限 shim 清单（builder check 实测，除 SMAppService 外还有）**：`NSHostingView/NSHostingController.sizingOptions`（Island.swift:86、main.swift:135）需 `#available(macOS 13,*)` 分流或降级为手动 sizing；`safeAreaInsets`/`auxiliaryTop*`/`foregroundStyle`/`monospacedDigit` 均 12+ 无需处理
 - 上线前无法真机验证 12 的风险见「方案取舍」的回退条款
 
 ## 留给实现者的决定
