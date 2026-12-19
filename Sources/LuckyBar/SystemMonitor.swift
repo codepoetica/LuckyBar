@@ -69,12 +69,31 @@ final class SystemMonitor: ObservableObject {
         mic.onChange = { [weak self] in self?.refreshMic() }
         refreshMic() // microphone; later changes arrive through onChange
         refresh()
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
-        timer.tolerance = 0.4
+        restartTimer()
+    }
+
+    /// Legal intervals (Customize picker); anything else falls back to 2s.
+    private static func storedInterval() -> TimeInterval {
+        let stored = UserDefaults.standard.double(forKey: "refreshInterval")
+        return [1.0, 2.0, 5.0].contains(stored) ? stored : 2
+    }
+
+    private func restartTimer() {
+        timer?.invalidate()
+        let interval = Self.storedInterval()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
+        timer.tolerance = interval * 0.2
         // Default mode only: the timer pauses while a menu is open. Each refresh redraws the panel,
         // and SwiftUI then replaces the Customize submenus, closing the one under the pointer.
         RunLoop.main.add(timer, forMode: .default)
         self.timer = timer
+    }
+
+    /// Stores the interval and rebuilds the poll timer on the next main-loop turn.
+    func setInterval(_ seconds: TimeInterval) {
+        guard [1.0, 2.0, 5.0].contains(seconds) else { return }
+        UserDefaults.standard.set(seconds, forKey: "refreshInterval")
+        DispatchQueue.main.async { self.restartTimer() }
     }
 
     func refresh() {

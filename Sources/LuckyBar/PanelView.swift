@@ -348,6 +348,7 @@ private struct CustomizeMenu: View {
     @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
     @AppStorage("desktopRingMode") private var desktopRingMode = DesktopRingMode.disk
     @AppStorage("menuBarSpeed") private var menuBarSpeed = false
+    @AppStorage("refreshInterval") private var refreshInterval = 2.0
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -377,6 +378,11 @@ private struct CustomizeMenu: View {
                     Text(tr("Off", "关闭")).tag(DesktopRingMode.off)
                 }
                 Toggle(tr("Menu Bar Speed", "菜单栏网速"), isOn: $menuBarSpeed)
+                Picker(tr("Refresh Every", "刷新频率"), selection: $refreshInterval) {
+                    Text(tr("1 second", "1 秒")).tag(1.0)
+                    Text(tr("2 seconds", "2 秒")).tag(2.0)
+                    Text(tr("5 seconds", "5 秒")).tag(5.0)
+                }
                 // Named in both languages so it can be found from either.
                 Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
                     Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
