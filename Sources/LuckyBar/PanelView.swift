@@ -3,11 +3,13 @@ import SwiftUI
 
 struct PanelView: View {
     @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var speed: NetworkSpeed
     let switcher: WiFiSwitcher
 
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
     @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showNetwork") private var showNetwork = true
     @AppStorage("showStatus") private var showStatus = true
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
@@ -34,6 +36,9 @@ struct PanelView: View {
                 UsageRow(icon: "cpu", title: "CPU", fraction: s.cpu, detail: nil)
             }
             temperatureRow
+            if showNetwork {
+                networkRow
+            }
             if showStatus {
                 if showMemory || showStorage || showCPU { Divider() }
                 statusRows
@@ -62,6 +67,19 @@ struct PanelView: View {
         if let gpu = s.gpuTemp { parts.append("GPU \(Int(gpu.rounded()))°") }
         if let rpm = s.fanRPM { parts.append(tr("\(rpm) RPM", "\(rpm) 转/分")) }
         return parts.joined(separator: " · ")
+    }
+
+    private var networkRow: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "network").frame(width: 20)
+                Text(tr("Network", "网络")).fontWeight(.medium)
+                Spacer()
+                Text("↓\(IslandView.shortFormat(speed.down)) ↑\(IslandView.shortFormat(speed.up))")
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }
+            Sparkline(values: speed.history).frame(height: 24)
+        }
     }
 
     @ViewBuilder private var statusRows: some View {
@@ -204,6 +222,30 @@ struct PanelView: View {
 }
 
 private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+
+/// Sixty seconds of download speed, newest at the right; empty history shows just the track.
+private struct Sparkline: View {
+    let values: [Double]
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Path { p in
+                    guard values.count > 1 else { return }
+                    let maximum = max(values.max() ?? 1, 1)
+                    let step = g.size.width / CGFloat(59)
+                    for (i, v) in values.enumerated() {
+                        let x = g.size.width - CGFloat(values.count - 1 - i) * step
+                        let y = g.size.height * (1 - CGFloat(min(v / maximum, 1)))
+                        if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                }
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+        }
+    }
+}
 
 private struct UsageRow: View {
     let icon: String

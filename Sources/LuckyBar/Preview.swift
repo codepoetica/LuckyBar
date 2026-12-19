@@ -92,7 +92,7 @@ enum Preview {
              to: folder.appendingPathComponent("island.png"))
         speed.stop()
         let switcher = WiFiSwitcher()
-        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
         // Re-selecting the current output proves the call works without changing the sound.
         print("outputs", monitor.snapshot.outputs.map { "\($0.name) [\($0.symbol)]" },
               "reselect current:", AudioVolume().select(monitor.snapshot.currentOutput))
@@ -100,7 +100,7 @@ enum Preview {
         UserDefaults.standard.set(true, forKey: "expandOutputs")
         let wasPowerExpanded = UserDefaults.standard.bool(forKey: "expandPower")
         UserDefaults.standard.set(true, forKey: "expandPower")
-        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
         UserDefaults.standard.set(wasExpanded, forKey: "expandOutputs")
         UserDefaults.standard.set(wasPowerExpanded, forKey: "expandPower")
         switcher.isExpanded = true
@@ -109,7 +109,7 @@ enum Preview {
             WiFiNetwork(ssid: "Cafe", rssi: -70, isSaved: false, isOpen: true, isEnterprise: false),
             WiFiNetwork(ssid: "Neighbor", rssi: -82, isSaved: false, isOpen: false, isEnterprise: false)]
         switcher.passwordPrompt = "Neighbor"
-        save(PanelView(monitor: monitor, switcher: switcher), to: folder.appendingPathComponent("wifi.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("wifi.png"))
     }
 
     /// Renders the bars' real layers, as the menu bar shows them, at 4x.

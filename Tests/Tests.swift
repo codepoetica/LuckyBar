@@ -38,3 +38,28 @@ func testSMCProbeOrder() {
     expectTrue("gpu hit", gpuOnly.gpuTemp == 40.0)
     expectTrue("cpu untouched by gpu hit", gpuOnly.cpuTemp == nil)
 }
+
+func testSpeedSample() {
+    let speed = NetworkSpeed()
+    speed.sample(totals: ["en0": (1_000_000, 500_000)], now: 100) // baseline only
+    expectEqual("first sample no rate", speed.down, 0.0)
+    speed.sample(totals: ["en0": (1_500_000, 600_000)], now: 101)
+    expectEqual("rate from delta", speed.down, 500_000.0)
+    speed.sample(totals: ["en0": (10, 10)], now: 102) // counter reset: interface skipped
+    expectEqual("counter reset skips interface", speed.down, 0.0)
+    speed.sample(totals: ["en0": (1_500_000, 600_000)], now: 101) // time went backward
+    expectEqual("time regression keeps zero", speed.down, 0.0)
+}
+
+func testSpeedHistory() {
+    let speed = NetworkSpeed()
+    var totals: [String: (received: UInt64, sent: UInt64)] = ["en0": (0, 0)]
+    for i in 1...65 {
+        let next = totals.mapValues { (received: $0.received + 1000, sent: $0.sent) }
+        speed.sample(totals: next, now: Double(i))
+        totals = next
+    }
+    expectEqual("history capped at 60", speed.history.count, 60)
+    expectEqual("history drops oldest", speed.history.first!, 1000.0)
+    expectEqual("history keeps newest", speed.history.last!, 1000.0)
+}
