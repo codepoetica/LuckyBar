@@ -13,7 +13,9 @@ enum Preview {
             Snapshot(battery: Battery(level: level, isCharging: charging, isPluggedIn: charging),
                      wifi: wifi, volume: volume)
         }
-        let states = [monitor.snapshot,
+        let noDeviceState = Snapshot(battery: Battery(level: 0.7, isCharging: false, isPluggedIn: false),
+                             wifi: .noDevice, volume: 0.5)
+        let states = [noDeviceState, monitor.snapshot,
                       sample(1, .connected(bars: 3, rssi: -50), 1),
                       sample(0.6, .connected(bars: 2, rssi: -70), 0.5),
                       sample(0.75, charging: true, .connected(bars: 3, rssi: -50), 0.75),
@@ -22,7 +24,8 @@ enum Preview {
                       sample(0.15, .connected(bars: 1, rssi: -80), 0.3),
                       Snapshot(battery: Battery(level: 0.55, isCharging: false, isPluggedIn: false, isLowPowerMode: true),
                                wifi: .connected(bars: 3, rssi: -50), volume: 0.75),
-                      sample(0.8, .off, 0)]
+                      sample(0.8, .off, 0),
+sample(0.8, .off, 0)]
         save(HStack(spacing: 24) {
             ForEach(states.indices, id: \.self) { i in
                 VStack(spacing: 12) {

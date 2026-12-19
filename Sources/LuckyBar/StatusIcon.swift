@@ -168,6 +168,7 @@ enum StatusIcon {
     }
 
     private static func drawWiFi(_ wifi: WiFi, ink: NSColor, launch: LaunchAnimation?) {
+        if wifi == .noDevice { return } // no Wi-Fi hardware: leave the ring's center empty
         var bars = 0
         if case .connected(let n, _) = wifi { bars = n }
         let apex = NSPoint(x: 10, y: 6.7)

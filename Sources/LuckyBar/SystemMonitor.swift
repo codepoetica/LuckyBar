@@ -14,6 +14,7 @@ struct Battery: Equatable {
 
 enum WiFi: Equatable {
     case off
+    case noDevice
     case disconnected
     case connected(bars: Int, rssi: Int)
 }
@@ -202,7 +203,9 @@ final class SystemMonitor: ObservableObject {
     }
 
     private static func readWiFi() -> WiFi {
-        guard let interface = CWWiFiClient.shared().interface(), interface.powerOn() else { return .off }
+        // nil interface = no Wi-Fi hardware at all (distinct from hardware switched off).
+        guard let interface = CWWiFiClient.shared().interface() else { return .noDevice }
+        guard interface.powerOn() else { return .off }
         let rssi = interface.rssiValue() // 0 when not associated
         guard rssi != 0 else { return .disconnected }
         return .connected(bars: rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1, rssi: rssi)
