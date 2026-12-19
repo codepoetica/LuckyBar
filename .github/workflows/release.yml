@@ -23,7 +23,8 @@ jobs:
 
       - name: Assemble and package
         run: |
-          scripts/assemble-app.sh .build/release/LuckyBar .build/release/LuckyBarLoginHelper
+          # Multi-arch SwiftPM builds place universal products in .build/apple/Products/Release.
+          scripts/assemble-app.sh .build/apple/Products/Release/LuckyBar .build/apple/Products/Release/LuckyBarLoginHelper
           ./package.sh --no-build
 
       - name: Publish release
