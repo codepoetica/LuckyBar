@@ -20,11 +20,7 @@ func tr(_ english: String, _ chinese: String) -> String { AppLanguage.isChinese 
 
 extension View {
     /// Keeps Simplified Chinese glyphs and punctuation even when macOS prefers Traditional Chinese.
-    @ViewBuilder func typesetForAppLanguage() -> some View {
-        if #available(macOS 14, *) {
-            typesettingLanguage(.init(identifier: "zh-Hans"), isEnabled: AppLanguage.isChinese)
-        } else {
-            self
-        }
-    }
+    /// NOTE (Intel/CLT build): `typesettingLanguage` ships in the macOS 14 SDK and is unavailable
+    /// when building with the Command Line Tools (macOS 13 SDK) — no-op here.
+    func typesetForAppLanguage() -> some View { self }
 }
