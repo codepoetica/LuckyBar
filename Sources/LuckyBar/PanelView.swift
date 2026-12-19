@@ -142,6 +142,7 @@ struct PanelView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(tr("Choose sound output", "选择声音输出"))
         }
+        micRow
         if expandOutputs {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(s.outputs, content: outputRow)
@@ -224,6 +225,30 @@ struct PanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Mirror of the output row for the default input (microphone) device.
+    private var micRow: some View {
+        HStack(spacing: 10) {
+            Button(action: monitor.toggleMicMute) {
+                Image(systemName: s.micMuted ? "mic.slash.fill" : "mic.fill").frame(width: 20)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(s.micMuted ? tr("Unmute microphone", "取消静音麦克风") : tr("Mute microphone", "静音麦克风"))
+            if !s.hasMic {
+                Text(tr("No microphone", "无麦克风")).foregroundStyle(.secondary)
+                Spacer()
+            } else if let micVolume = s.micVolume {
+                Slider(value: Binding(get: { micVolume }, set: monitor.setMicVolume), in: 0...1)
+                    .accessibilityLabel(tr("Microphone", "麦克风"))
+                Text(s.micMuted ? tr("Muted", "静音") : percent(micVolume))
+                    .monospacedDigit().foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+            } else {
+                Text(tr("No mic volume control", "无法调节麦克风音量")).foregroundStyle(.secondary)
+                Spacer()
+            }
+        }
     }
 
     private var footer: some View {

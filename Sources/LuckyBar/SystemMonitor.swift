@@ -30,6 +30,9 @@ struct Snapshot: Equatable {
     var ssid: String? // nil without Location permission
     var volume: Double?
     var isMuted = false
+    var hasMic = false
+    var micVolume: Double?
+    var micMuted = false
     var outputs: [AudioOutput] = []
     var currentOutput: UInt32 = 0
     var memory = Usage(used: 0, total: 0)
@@ -49,6 +52,7 @@ final class SystemMonitor: ObservableObject {
     @Published private(set) var snapshot = Snapshot()
 
     private let audio = AudioVolume()
+    private let mic = AudioInput()
     private var timer: Timer?
     private let cpuLoad = CPULoad()
     private let processSampler = ProcessSamplerState()
@@ -62,6 +66,8 @@ final class SystemMonitor: ObservableObject {
     init() {
         audio.onChange = { [weak self] in self?.refreshVolume() }
         refreshVolume() // sound outputs; later changes arrive through onChange
+        mic.onChange = { [weak self] in self?.refreshMic() }
+        refreshMic() // microphone; later changes arrive through onChange
         refresh()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = 0.4
@@ -126,6 +132,24 @@ final class SystemMonitor: ObservableObject {
     func toggleMute() {
         audio.setMuted(!audio.isMuted)
         refreshVolume()
+    }
+
+    func setMicVolume(_ level: Double) {
+        mic.setLevel(level)
+        refreshMic()
+    }
+
+    func toggleMicMute() {
+        mic.setMuted(!mic.isMuted)
+        refreshMic()
+    }
+
+    private func refreshMic() {
+        var next = snapshot
+        next.hasMic = mic.hasDevice
+        next.micVolume = mic.level
+        next.micMuted = mic.isMuted
+        if next != snapshot { snapshot = next }
     }
 
     private func refreshVolume() {
