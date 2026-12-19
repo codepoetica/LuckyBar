@@ -37,6 +37,8 @@ final class ActivityMeterView: NSView {
     private var style = MeterStyle.off
     private var isCPURevealed = true
     private var isMemoryRevealed = true
+    /// Extra image width reserved to the right (menu-bar speed text); bars stay put.
+    var extraWidth: CGFloat = 0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -104,7 +106,7 @@ final class ActivityMeterView: NSView {
     override func layout() {
         super.layout()
         // The button centers its image, which is the icon plus the space reserved for the bars.
-        let imageWidth = StatusIcon.displaySize + Self.width(for: style)
+        let imageWidth = StatusIcon.displaySize + Self.width(for: style) + extraWidth
         var x = (bounds.midX - imageWidth / 2 + StatusIcon.displaySize + Self.leading).rounded()
         let y = ((bounds.height - Self.barSize.height) / 2 * 2).rounded() / 2
         CATransaction.begin()

@@ -10,14 +10,16 @@ final class Island {
     static let wingWidth: CGFloat = 44
     private static let textHeight: CGFloat = 22
 
-    private let speed = NetworkSpeed()
+    private let speed: NetworkSpeed
     private var panel: NSPanel?
     private var shownPosition: IslandPosition?
     /// As requested; the window itself rounds to whole points, so its own frame may differ.
     private var shownFrame: NSRect?
     private var observers: [NSObjectProtocol] = []
 
-    init() {
+    /// The speed instance is shared with the menu bar icon (menu-bar speed text); one sampler.
+    init(speed: NetworkSpeed) {
+        self.speed = speed
         UserDefaults.standard.register(defaults: [Self.positionKey: IslandPosition.sides.rawValue])
         for name in [UserDefaults.didChangeNotification, NSApplication.didChangeScreenParametersNotification,
                      NSApplication.didBecomeActiveNotification] {

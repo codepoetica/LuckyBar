@@ -31,7 +31,7 @@ enum StatusIcon {
     private static let dim: CGFloat = 0.28
 
     static func image(for s: Snapshot, flash: DeviceFlash? = nil, reservedWidth: CGFloat = 0,
-                      launch: LaunchAnimation? = nil) -> NSImage {
+                      speedText: String? = nil, launch: LaunchAnimation? = nil) -> NSImage {
         let desktopFraction = s.battery == nil
             ? StatusIcon.desktopRingFraction(DesktopRingMode.current, storage: s.storage, cpu: s.cpu)
             : nil
@@ -57,10 +57,24 @@ enum StatusIcon {
             }
             let dots = flash.flatMap { ink.blended(withFraction: $0.amount, of: .systemBlue) } ?? ink
             drawVolume(s.isMuted ? 0 : s.volume ?? 0, ink: dots, launch: launch)
+            if let speedText {
+                drawSpeedText(speedText, ink: ink, reservedWidth: reservedWidth)
+            }
             return true
         }
         image.isTemplate = !isTinted
         return image
+    }
+
+    /// Live network speed trailing in the reserved area: "↓43K ↑3.3M", 9pt on screen.
+    /// (The context is scaled by displaySize/side, hence the 7.5pt font.)
+    private static func drawSpeedText(_ text: String, ink: NSColor, reservedWidth: CGFloat) {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 7.5, weight: .semibold)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink.withAlphaComponent(0.75)]
+        let size = (text as NSString).size(withAttributes: attributes)
+        let right = side + reservedWidth * side / displaySize - 1
+        (text as NSString).draw(at: NSPoint(x: right - size.width, y: (side - size.height) / 2),
+                                withAttributes: attributes)
     }
 
     /// Ring fill on Macs without a battery. nil = draw nothing (mode off, or no data for the mode).

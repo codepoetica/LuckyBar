@@ -67,6 +67,19 @@ enum Preview {
                 }
             }
         }.padding(16), to: folder.appendingPathComponent("launch.png"))
+        // Menu-bar speed text band: reserved width must fit the widest readings.
+        let speedTexts = ["↓43K ↑3.3M", "↓1.2M ↑88K", "↓999K ↑999M"]
+        save(HStack(spacing: 24) {
+            ForEach(speedTexts, id: \.self) { text in
+                VStack(spacing: 12) {
+                    let image = StatusIcon.image(for: sample(0.75, charging: false, .connected(bars: 3, rssi: -50), 0.75),
+                                                 reservedWidth: ActivityMeterView.width(for: .both) + 58,
+                                                 speedText: text)
+                    Image(nsImage: image).resizable().frame(width: 150, height: 100)
+                    Image(nsImage: image)
+                }
+            }
+        }.padding(24), to: folder.appendingPathComponent("speedtext.png"))
         saveMeters(to: folder.appendingPathComponent("meters.png"))
         let speed = NetworkSpeed()
         speed.start()

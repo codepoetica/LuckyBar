@@ -12,10 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var flash: DeviceFlash?
     private var launch: LaunchAnimation?
     private let popover = NSPopover()
+    /// Shared by the island and (when enabled) the menu bar speed text; one sampler.
+    private let islandSpeed = NetworkSpeed()
     private var island: Island?
     private var statusItem: NSStatusItem!
     private var clickMonitor: Any?
     private var subscription: AnyCancellable?
+    private var speedSubscription: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -31,19 +34,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.behavior = .transient
         popover.delegate = self
 
-        island = Island()
+        island = Island(speed: islandSpeed)
 
         subscription = monitor.$snapshot.sink { [weak self] snapshot in
             guard let self else { return }
             self.drawIcon(snapshot)
             self.describeIcon(snapshot)
         }
+        speedSubscription = Publishers.CombineLatest(islandSpeed.$down, islandSpeed.$up).dropFirst().sink {
+            [weak self] _ in self?.drawIcon(self?.monitor.snapshot ?? Snapshot())
+        }
         meter.startLiveUpdates()
+        updateSpeedSources()
         settingsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             // Deferred because this can arrive in the middle of a layout; see Island.
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.updateSpeedSources()
                 self.drawIcon(self.monitor.snapshot)
                 self.describeIcon(self.monitor.snapshot)
             }
@@ -78,10 +86,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.button?.setAccessibilityLabel(tr("Battery, Wi-Fi and volume", "电池、Wi-Fi 和音量"))
     }
 
+    /// The speed sampler runs while the island is shown or the menu bar wants speed text.
+    private func updateSpeedSources() {
+        let menuBarSpeed = UserDefaults.standard.bool(forKey: "menuBarSpeed")
+        let islandShown = UserDefaults.standard.string(forKey: Island.positionKey)
+            .flatMap(IslandPosition.init(rawValue:)) != .off
+        if menuBarSpeed || islandShown { islandSpeed.start() } else { islandSpeed.stop() }
+    }
+
     private func drawIcon(_ snapshot: Snapshot) {
         let style = MeterStyle.current
+        let menuBarSpeed = UserDefaults.standard.bool(forKey: "menuBarSpeed")
+        let speedWidth: CGFloat = menuBarSpeed ? 58 : 0
+        meter.extraWidth = speedWidth
         statusItem.button?.image = StatusIcon.image(for: snapshot, flash: flash,
-                                                    reservedWidth: ActivityMeterView.width(for: style),
+                                                    reservedWidth: ActivityMeterView.width(for: style) + speedWidth,
+                                                    speedText: menuBarSpeed
+                                                        ? "↓\(IslandView.shortFormat(islandSpeed.down)) ↑\(IslandView.shortFormat(islandSpeed.up))"
+                                                        : nil,
                                                     launch: launch)
         meter.setStyle(style)
     }

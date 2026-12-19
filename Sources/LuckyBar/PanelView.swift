@@ -229,6 +229,7 @@ private struct CustomizeMenu: View {
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
     @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
     @AppStorage("desktopRingMode") private var desktopRingMode = DesktopRingMode.disk
+    @AppStorage("menuBarSpeed") private var menuBarSpeed = false
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -257,6 +258,7 @@ private struct CustomizeMenu: View {
                     Text("CPU").tag(DesktopRingMode.cpu)
                     Text(tr("Off", "关闭")).tag(DesktopRingMode.off)
                 }
+                Toggle(tr("Menu Bar Speed", "菜单栏网速"), isOn: $menuBarSpeed)
                 // Named in both languages so it can be found from either.
                 Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
                     Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
