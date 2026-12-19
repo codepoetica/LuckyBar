@@ -5,6 +5,7 @@ import SwiftUI
 enum Preview {
     static func write(to folder: URL) {
         let monitor = SystemMonitor()
+        monitor.isPanelOpen = true // the panel preview shows the panel-open rows
         RunLoop.main.run(until: Date().addingTimeInterval(2.6)) // CPU load needs two samples
         print(monitor.snapshot)
 

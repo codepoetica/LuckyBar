@@ -37,6 +37,7 @@ struct Snapshot: Equatable {
     var volumes: [VolumeInfo] = []
     var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
+    var topProcesses: [TopProcess] = [] // sampled only while the panel is open
     var cpuTemp: Double?
     var gpuTemp: Double?
     var fanRPM: Int?
@@ -50,6 +51,7 @@ final class SystemMonitor: ObservableObject {
     private let audio = AudioVolume()
     private var timer: Timer?
     private let cpuLoad = CPULoad()
+    private let processSampler = ProcessSamplerState()
     private var lastStorageRead: TimeInterval?
     private var lastTemperatureRead: TimeInterval = -5
 
@@ -94,6 +96,11 @@ final class SystemMonitor: ObservableObject {
         if isPanelOpen || DesktopRingMode.current != .off || lastStorageRead == nil {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
             next.power = next.battery == nil ? nil : PowerDetails.read()
+            if isPanelOpen {
+                next.topProcesses = processSampler.sample(now: ProcessInfo.processInfo.systemUptime)
+            } else {
+                next.topProcesses = snapshot.topProcesses
+            }
             let now = ProcessInfo.processInfo.systemUptime
             if lastStorageRead.map({ now - $0 >= 30 }) ?? true {
                 next.storage = Self.readStorage() ?? next.storage

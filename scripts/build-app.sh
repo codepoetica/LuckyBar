@@ -9,7 +9,7 @@ mkdir -p build/bin
 UNIVERSAL=false
 [ "${1:-}" = "--universal" ] && UNIVERSAL=true
 
-compile() { swiftc -O -target "$1" -o "$2" $(find Sources/LuckyBar -name '*.swift'); }
+compile() { swiftc -O -import-objc-header Sources/LuckyBar/bridge.h -target "$1" -o "$2" $(find Sources/LuckyBar -name '*.swift'); }
 
 compile x86_64-apple-macos13 build/bin/LuckyBar-x86_64
 BINARY=build/bin/LuckyBar-x86_64

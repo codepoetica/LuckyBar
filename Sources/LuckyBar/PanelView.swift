@@ -37,6 +37,24 @@ struct PanelView: View {
             }
             if showCPU {
                 UsageRow(icon: "cpu", title: "CPU", fraction: s.cpu, detail: nil)
+                if !s.topProcesses.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tr("Top Processes (your user)", "占用 Top 3（当前用户）"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        ForEach(s.topProcesses) { process in
+                            HStack {
+                                Text(process.name).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Text(String(format: "%.1f%%", process.cpuPercent)).monospacedDigit()
+                                Text(ByteCountFormatter.string(fromByteCount: process.memBytes, countStyle: .memory))
+                                    .monospacedDigit().foregroundStyle(.secondary)
+                                    .frame(width: 64, alignment: .trailing)
+                            }
+                            .font(.caption)
+                        }
+                    }
+                    .padding(.leading, 30)
+                }
             }
             temperatureRow
             if showNetwork {

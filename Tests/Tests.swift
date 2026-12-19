@@ -81,3 +81,9 @@ func testVolumesSelect() {
     expectEqual("root first", result[0].name, "Macintosh HD")
     expectEqual("then alphabetical", [result[1].name, result[2].name, result[3].name], ["Share", "USB Stick", "Zebra"])
 }
+
+func testProcessCPUPercent() {
+    expectEqual("cpu percent one-core basis", ProcessSampler.cpuPercent(deltaMicros: 500_000, intervalMicros: 2_000_000), 25.0)
+    expectEqual("zero delta is zero", ProcessSampler.cpuPercent(deltaMicros: 0, intervalMicros: 2_000_000), 0.0)
+    expectTrue("zero interval skipped", ProcessSampler.cpuPercent(deltaMicros: 100, intervalMicros: 0) == nil)
+}
