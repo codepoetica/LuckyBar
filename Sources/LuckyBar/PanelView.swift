@@ -228,6 +228,7 @@ private struct CustomizeMenu: View {
     @AppStorage("showStatus") private var showStatus = true
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
     @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
+    @AppStorage("desktopRingMode") private var desktopRingMode = DesktopRingMode.disk
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -249,6 +250,12 @@ private struct CustomizeMenu: View {
                     Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
                     Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
                     Text(tr("Off", "关闭")).tag(IslandPosition.off)
+                }
+                // Macs without a battery only; a no-op on laptops.
+                Picker(tr("Desktop Ring", "桌面圆环"), selection: $desktopRingMode) {
+                    Text(tr("Disk Usage", "磁盘占用")).tag(DesktopRingMode.disk)
+                    Text("CPU").tag(DesktopRingMode.cpu)
+                    Text(tr("Off", "关闭")).tag(DesktopRingMode.off)
                 }
                 // Named in both languages so it can be found from either.
                 Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {

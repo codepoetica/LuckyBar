@@ -30,6 +30,19 @@ enum Preview {
                 }
             }
         }.padding(24), to: folder.appendingPathComponent("icons.png"))
+        // Desktop machines: no battery, the ring shows disk usage (or CPU) instead.
+        let desktopStates = [0.2, 0.6, 0.85, 0.95].map { fraction in
+            Snapshot(battery: nil, wifi: .connected(bars: 3, rssi: -50), volume: 0.5,
+                     storage: Usage(used: fraction * 100, total: 100))
+        }
+        save(HStack(spacing: 24) {
+            ForEach(desktopStates.indices, id: \.self) { i in
+                VStack(spacing: 12) {
+                    Image(nsImage: StatusIcon.image(for: desktopStates[i])).resizable().frame(width: 100, height: 100)
+                    Image(nsImage: StatusIcon.image(for: desktopStates[i]))
+                }
+            }
+        }.padding(24), to: folder.appendingPathComponent("icons-desktop.png"))
         let flashes = [DeviceFlash(symbol: "airpods", amount: 1), DeviceFlash(symbol: "airpodspro", amount: 1),
                        DeviceFlash(symbol: "airpodsmax", amount: 1), DeviceFlash(symbol: "headphones", amount: 1),
                        DeviceFlash(symbol: "airpodspro", amount: 0.5)]

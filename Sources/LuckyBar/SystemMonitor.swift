@@ -73,7 +73,7 @@ final class SystemMonitor: ObservableObject {
         next.memory = Self.readMemory() ?? next.memory
         next.memoryPressure = Self.readMemoryPressure()
         next.cpu = cpuLoad.read() ?? next.cpu
-        if isPanelOpen || lastStorageRead == nil {
+        if isPanelOpen || DesktopRingMode.current != .off || lastStorageRead == nil {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
             next.power = next.battery == nil ? nil : PowerDetails.read()
             let now = ProcessInfo.processInfo.systemUptime

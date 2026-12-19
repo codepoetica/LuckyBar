@@ -7,6 +7,15 @@ struct DeviceFlash {
     var scale: CGFloat = 1
 }
 
+/// What the ring shows on Macs without a battery (desktops): disk usage, CPU, or nothing.
+enum DesktopRingMode: String {
+    case disk, cpu, off
+
+    static var current: DesktopRingMode {
+        DesktopRingMode(rawValue: UserDefaults.standard.string(forKey: "desktopRingMode") ?? "") ?? .disk
+    }
+}
+
 /// Ring = battery, center = Wi-Fi, four bottom dots = volume.
 enum StatusIcon {
     /// Size in the menu bar, in points. Change this to resize the whole icon.
@@ -23,14 +32,17 @@ enum StatusIcon {
 
     static func image(for s: Snapshot, flash: DeviceFlash? = nil, reservedWidth: CGFloat = 0,
                       launch: LaunchAnimation? = nil) -> NSImage {
-        let tint = ringTint(s.battery)
+        let desktopFraction = s.battery == nil
+            ? StatusIcon.desktopRingFraction(DesktopRingMode.current, storage: s.storage, cpu: s.cpu)
+            : nil
+        let tint = ringTint(s.battery) ?? ringLevelTint(desktopFraction)
         let isTinted = tint != nil || flash != nil
         let size = NSSize(width: displaySize + reservedWidth, height: displaySize)
         let image = NSImage(size: size, flipped: false) { _ in
             NSGraphicsContext.current?.cgContext.scaleBy(x: displaySize / side, y: displaySize / side)
             // A template image only needs alpha; with a tint, labelColor follows the menu bar's appearance.
             let ink: NSColor = isTinted ? .labelColor : .black
-            drawBattery(s.battery, ink: ink, tint: tint ?? ink, launch: launch)
+            drawBattery(s.battery, ink: ink, tint: tint ?? ink, desktopFraction: desktopFraction, launch: launch)
             drawPower(s.battery, ink: ink, amount: launch?.power ?? 1)
             if let flash, let context = NSGraphicsContext.current?.cgContext {
                 context.saveGState()
@@ -51,6 +63,21 @@ enum StatusIcon {
         return image
     }
 
+    /// Ring fill on Macs without a battery. nil = draw nothing (mode off, or no data for the mode).
+    static func desktopRingFraction(_ mode: DesktopRingMode, storage: Usage?, cpu: Double) -> Double? {
+        switch mode {
+        case .off: return nil
+        case .disk: return storage.map { min(max($0.fraction, 0), 1) }
+        case .cpu: return min(max(cpu, 0), 1)
+        }
+    }
+
+    /// Orange/red at the same thresholds the panel's usage rows use.
+    private static func ringLevelTint(_ fraction: Double?) -> NSColor? {
+        guard let f = fraction else { return nil }
+        return f >= 0.9 ? .systemRed : f >= 0.75 ? .systemOrange : nil
+    }
+
     private static func ringTint(_ battery: Battery?) -> NSColor? {
         guard let battery else { return nil }
         if battery.isCharging || battery.isPluggedIn { return .systemGreen }
@@ -58,7 +85,8 @@ enum StatusIcon {
         return battery.level <= 0.2 ? .systemRed : nil
     }
 
-    private static func drawBattery(_ battery: Battery?, ink: NSColor, tint: NSColor, launch: LaunchAnimation?) {
+    private static func drawBattery(_ battery: Battery?, ink: NSColor, tint: NSColor,
+                                    desktopFraction: Double?, launch: LaunchAnimation?) {
         let start: CGFloat = 212, sweep: CGFloat = 244 // clockwise, open at the bottom
         func ring(_ fraction: CGFloat, _ color: NSColor) {
             guard fraction > 0 else { return }
@@ -71,7 +99,12 @@ enum StatusIcon {
             path.stroke()
         }
         ring(launch?.track ?? 1, ink.withAlphaComponent(dim))
-        ring(CGFloat(battery?.level ?? 1) * (launch?.level ?? 1), tint) // Macs without a battery show a full ring
+        if let battery {
+            ring(CGFloat(battery.level) * (launch?.level ?? 1), tint)
+        } else if let fraction = desktopFraction {
+            // Macs without a battery: disk or CPU fills the ring instead of a battery level.
+            ring(CGFloat(fraction) * (launch?.level ?? 1), tint)
+        }
     }
 
     /// Cuts a gap in the top of the ring: bolt = charging, plug = on power but not charging,

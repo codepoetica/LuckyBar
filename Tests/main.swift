@@ -23,6 +23,7 @@ func expectTrue(_ name: String, _ cond: Bool) {
 }
 
 testShortFormat()
+testDesktopRingFraction()
 // Later tasks append their testXxx() calls here.
 
 exit(failures == 0 ? 0 : 1)
