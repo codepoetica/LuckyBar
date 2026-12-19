@@ -1,0 +1,33 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert tag matches Info.plist version
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Support/Info.plist)
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "::error::tag v$TAG != Info.plist version $VERSION"
+            exit 1
+          fi
+
+      - name: Build universal binary (SwiftPM)
+        run: swift build -c release --arch x86_64 --arch arm64
+
+      - name: Assemble and package
+        run: |
+          scripts/assemble-app.sh .build/release/LuckyBar
+          ./package.sh --no-build
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: build/LuckyBar-universal-*.dmg
