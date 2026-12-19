@@ -31,6 +31,9 @@ struct PanelView: View {
             if showStorage {
                 UsageRow(icon: "internaldrive", title: tr("Storage", "储存空间"), fraction: s.storage.fraction,
                          detail: usageText(s.storage, style: .file))
+                ForEach(s.volumes.filter { !$0.isRoot }) { volume in
+                    volumeRow(volume)
+                }
             }
             if showCPU {
                 UsageRow(icon: "cpu", title: "CPU", fraction: s.cpu, detail: nil)
@@ -50,6 +53,18 @@ struct PanelView: View {
         .frame(width: 310)
         .typesetForAppLanguage()
         .id(language) // rebuilds every text as soon as the language changes
+    }
+
+    /// Compact row for a non-root volume: name left, used-of-total right.
+    private func volumeRow(_ volume: VolumeInfo) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: volume.isInternal ? "internaldrive" : "externaldrive").frame(width: 20)
+            Text(volume.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Text(usageText(Usage(used: Double(volume.used), total: Double(volume.total)), style: .file))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.leading, 30)
     }
 
     private var temperatureRow: some View {

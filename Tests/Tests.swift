@@ -63,3 +63,21 @@ func testSpeedHistory() {
     expectEqual("history drops oldest", speed.history.first!, 1000.0)
     expectEqual("history keeps newest", speed.history.last!, 1000.0)
 }
+
+func testVolumesSelect() {
+    func volume(_ name: String, ejectable: Bool = false, builtIn: Bool = false) -> VolumeInfo {
+        VolumeInfo(name: name, used: 1, total: 10, isRoot: false, isEjectable: ejectable, isInternal: builtIn)
+    }
+    let root = VolumeInfo(name: "Macintosh HD", used: 1, total: 10, isRoot: true, isEjectable: false, isInternal: true)
+    let usb = volume("USB Stick", ejectable: true)
+    let network = volume("Share", ejectable: true)
+    let dataDisk = volume("Zebra", builtIn: true)
+    let hidden = volume(".Spotlight-V100", ejectable: true)
+    let backup = volume("com.apple.TimeMachine.2026-12-20.local", ejectable: true)
+    let preboot = volume("Preboot", builtIn: true)
+    let vm = volume("VM", builtIn: true)
+    let result = Volumes.select([network, backup, hidden, dataDisk, usb, root, preboot, vm])
+    expectEqual("kept count", result.count, 4)
+    expectEqual("root first", result[0].name, "Macintosh HD")
+    expectEqual("then alphabetical", [result[1].name, result[2].name, result[3].name], ["Share", "USB Stick", "Zebra"])
+}

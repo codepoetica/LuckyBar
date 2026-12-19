@@ -34,6 +34,7 @@ struct Snapshot: Equatable {
     var currentOutput: UInt32 = 0
     var memory = Usage(used: 0, total: 0)
     var storage = Usage(used: 0, total: 0)
+    var volumes: [VolumeInfo] = []
     var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
     var cpuTemp: Double?
@@ -96,7 +97,10 @@ final class SystemMonitor: ObservableObject {
             let now = ProcessInfo.processInfo.systemUptime
             if lastStorageRead.map({ now - $0 >= 30 }) ?? true {
                 next.storage = Self.readStorage() ?? next.storage
+                next.volumes = Volumes.select(Volumes.fetch())
                 lastStorageRead = now
+            } else {
+                next.volumes = snapshot.volumes
             }
         }
         if next != snapshot { snapshot = next }
