@@ -406,7 +406,7 @@ private struct CustomizeMenu: View {
             }
             Divider()
             Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
-                get: { SMAppService.mainApp.status == .enabled }, set: setOpenAtLogin))
+                get: { Self.openAtLoginEnabled }, set: setOpenAtLogin))
             Divider()
             Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
         }
@@ -414,11 +414,24 @@ private struct CustomizeMenu: View {
         .fixedSize()
     }
 
+    /// 13+ asks SMAppService; macOS 12 mirrors our own SMLoginItemSetEnabled write
+    /// (SMCopyLoginItems is gone from the SDK, so the system list itself is unreadable
+    /// there — a manual change in System Settings won't reflect until we set it again).
+    private static var openAtLoginEnabled: Bool {
+        if #available(macOS 13, *) { return SMAppService.mainApp.status == .enabled }
+        return UserDefaults.standard.bool(forKey: "legacyOpenAtLogin")
+    }
+
     private func setOpenAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            NSAlert(error: error).runModal()
+        if #available(macOS 13, *) {
+            do {
+                if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        } else {
+            SMLoginItemSetEnabled("com.codepoetica.luckybar.helper" as CFString, enabled)
+            UserDefaults.standard.set(enabled, forKey: "legacyOpenAtLogin")
         }
     }
 }

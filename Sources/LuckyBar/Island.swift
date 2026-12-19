@@ -85,7 +85,7 @@ final class Island {
         shownFrame = frame
         let panel = self.panel ?? Self.makePanel()
         let host = NSHostingView(rootView: IslandView(speed: speed, position: position, notchHeight: notch))
-        host.sizingOptions = []
+        if #available(macOS 13, *) { host.sizingOptions = [] }
         panel.contentView = host
         self.panel = panel
         panel.setFrame(frame, display: true)

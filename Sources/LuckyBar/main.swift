@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             // The panel only exists while it is open; otherwise it would keep redrawing unseen.
             let host = NSHostingController(rootView: PanelView(monitor: monitor, speed: islandSpeed,
                                                                switcher: switcher, checker: updateChecker))
-            host.sizingOptions = .preferredContentSize
+            if #available(macOS 13, *) { host.sizingOptions = .preferredContentSize }
             popover.contentViewController = host
             if switcher.isExpanded { switcher.scan() }
             NSApp.activate(ignoringOtherApps: true)

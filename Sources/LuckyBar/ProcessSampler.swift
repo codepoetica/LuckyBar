@@ -1,5 +1,8 @@
 import Darwin
 import Foundation
+#if canImport(CProcBridge)
+import CProcBridge // SwiftPM path; local swiftc builds get libproc via bridge.h
+#endif
 
 /// A top CPU consumer among the current user's processes.
 /// The app has no entitlement to read root processes (proc_pid_rusage returns

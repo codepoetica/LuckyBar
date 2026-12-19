@@ -107,7 +107,12 @@ struct WiFiSection: View {
                 } else {
                     if network.hasPassword { Text(tr("Remembered", "已记住")).font(.caption).foregroundStyle(.secondary) }
                     if !network.isOpen { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
-                    Image(systemName: "wifi", variableValue: network.rssi >= -65 ? 1 : network.rssi >= -75 ? 0.6 : 0.3)
+                    // variableValue images are macOS 13+; older systems get the plain glyph.
+                    if #available(macOS 13, *) {
+                        Image(systemName: "wifi", variableValue: network.rssi >= -65 ? 1 : network.rssi >= -75 ? 0.6 : 0.3)
+                    } else {
+                        Image(systemName: "wifi")
+                    }
                 }
             }
             .frame(height: 28)

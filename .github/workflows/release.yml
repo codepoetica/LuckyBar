@@ -23,7 +23,7 @@ jobs:
 
       - name: Assemble and package
         run: |
-          scripts/assemble-app.sh .build/release/LuckyBar
+          scripts/assemble-app.sh .build/release/LuckyBar .build/release/LuckyBarLoginHelper
           ./package.sh --no-build
 
       - name: Publish release
