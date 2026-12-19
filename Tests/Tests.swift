@@ -96,3 +96,39 @@ func testVersionCompare() {
     expectEqual("non-numeric is zero", VersionCompare.compare("x.y", "0.1.0"), ComparisonResult.orderedAscending)
     expectEqual("empty is zero", VersionCompare.compare("", "0.1"), ComparisonResult.orderedAscending)
 }
+
+func testSpeedBandWidth() {
+    // The band must hold the widest formatted reading plus padding (review Critical 1).
+    let widest = StatusIcon.speedBandTextWidth("↓999K ↑999M")
+    expectTrue("band fits widest text", StatusIcon.speedBandWidth >= widest + 2)
+}
+
+func testIntervalObserver() {
+    let monitor = SystemMonitor()
+    expectEqual("initial interval", monitor.activeInterval, 2.0)
+    UserDefaults.standard.set(5.0, forKey: "refreshInterval")
+    NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
+    expectEqual("interval follows defaults change", monitor.activeInterval, 5.0)
+    UserDefaults.standard.set(3.0, forKey: "refreshInterval") // tampered/illegal value
+    NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
+    expectEqual("illegal interval falls back to 2s", monitor.activeInterval, 2.0)
+    UserDefaults.standard.removeObject(forKey: "refreshInterval")
+}
+
+func testSMCPlausibilityClamp() {
+    // 400°C as fpe2 [0x06,0x40] (sp78 tops out at 127.99°C): a layout mismatch
+    // would surface as such readings — clamp degrades to nil instead of garbage.
+    let hot = SMCValue(type: 0x6670_6532, bytes: [0x06, 0x40])
+    let hotResult = SMCTemperature.read(lookup: { $0 == "TC0P" ? hot : nil })
+    expectTrue("implausible temperature degrades to nil", hotResult.cpuTemp == nil)
+    let sane = SMCValue(type: 0x7370_3738, bytes: [0x2A, 0x00]) // 42°C
+    let ok = SMCTemperature.read(lookup: { $0 == "TC0P" ? sane : nil })
+    expectEqual("plausible temperature kept", ok.cpuTemp, 42.0)
+}
+
+func testUpdateCheckThrottle() {
+    let now = Date()
+    expectTrue("never checked → check now", UpdateChecker.shouldCheck(last: 0, now: now))
+    expectTrue("checked 1h ago → skip", !UpdateChecker.shouldCheck(last: now.timeIntervalSince1970 - 3600, now: now))
+    expectTrue("checked 8d ago → check", UpdateChecker.shouldCheck(last: now.timeIntervalSince1970 - 8 * 24 * 3600, now: now))
+}

@@ -33,10 +33,14 @@ final class UpdateChecker: ObservableObject {
     private static let releasesURL = URL(string: "https://github.com/codepoetica/LuckyBar/releases/latest")!
 
     func checkIfNeeded(now: Date = Date()) {
-        let last = UserDefaults.standard.double(forKey: Self.throttleKey)
-        guard now.timeIntervalSince1970 - last > Self.throttleSeconds else { return }
-        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.throttleKey)
+        guard Self.shouldCheck(last: UserDefaults.standard.double(forKey: Self.throttleKey), now: now)
+        else { return }
         checkNow()
+    }
+
+    /// Throttle decision, extracted for tests.
+    static func shouldCheck(last: TimeInterval, now: Date) -> Bool {
+        now.timeIntervalSince1970 - last > throttleSeconds
     }
 
     func checkNow() {
@@ -47,13 +51,18 @@ final class UpdateChecker: ObservableObject {
         URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
             DispatchQueue.main.async {
                 self?.isChecking = false
-                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                      let tag = response?.url?.path.split(separator: "/").last.map(String.init),
-                      tag.hasPrefix("v") || tag.hasPrefix("V") else { return }
-                let version = String(tag.dropFirst())
-                guard let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                      VersionCompare.compare(version, current) == .orderedDescending else { return }
-                self?.newerVersion = version
+                // Only a completed answer (200/404) silences the next check; a failed
+                // request must not suppress update notices for a week (review Important 6).
+                if let http = response as? HTTPURLResponse {
+                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.throttleKey)
+                    guard http.statusCode == 200,
+                          let tag = response?.url?.path.split(separator: "/").last.map(String.init),
+                          tag.hasPrefix("v") || tag.hasPrefix("V") else { return }
+                    let version = String(tag.dropFirst())
+                    guard let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                          VersionCompare.compare(version, current) == .orderedDescending else { return }
+                    self?.newerVersion = version
+                }
             }
         }.resume()
     }

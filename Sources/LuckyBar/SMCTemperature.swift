@@ -123,16 +123,19 @@ struct SMCTemperature: Equatable {
     static let fanKeys = ["F0Ac"]
 
     /// `lookup` defaults to the live SMC connection; tests inject canned values.
+    /// Implausible decodings (a struct-layout mismatch would read garbage) degrade to nil —
+    /// temperatures outside -60...200 °C and fan speeds outside 0...20000 RPM are discarded.
     static func read(lookup: (String) -> SMCValue? = { SMCConnection.shared.read(key: $0) }) -> SMCTemperature {
-        func first(_ keys: [String]) -> Double? {
+        func first(_ keys: [String], plausible: (Double) -> Bool) -> Double? {
             for key in keys {
-                guard let value = lookup(key), let decoded = SMCValue.decode(type: value.type, bytes: value.bytes)
-                else { continue }
+                guard let value = lookup(key), let decoded = SMCValue.decode(type: value.type, bytes: value.bytes),
+                      plausible(decoded) else { continue }
                 return decoded
             }
             return nil
         }
-        return SMCTemperature(cpuTemp: first(cpuKeys), gpuTemp: first(gpuKeys),
-                              fanRPM: first(fanKeys).map { Int($0.rounded()) })
+        return SMCTemperature(cpuTemp: first(cpuKeys) { (-60.0...200.0).contains($0) },
+                              gpuTemp: first(gpuKeys) { (-60.0...200.0).contains($0) },
+                              fanRPM: first(fanKeys) { (0.0...20000.0).contains($0) }.map { Int($0.rounded()) })
     }
 }

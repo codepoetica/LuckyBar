@@ -77,7 +77,7 @@ sample(0.8, .off, 0)]
             ForEach(speedTexts, id: \.self) { text in
                 VStack(spacing: 12) {
                     let image = StatusIcon.image(for: sample(0.75, charging: false, .connected(bars: 3, rssi: -50), 0.75),
-                                                 reservedWidth: ActivityMeterView.width(for: .both) + 58,
+                                                 reservedWidth: ActivityMeterView.width(for: .both) + StatusIcon.speedBandWidth,
                                                  speedText: text)
                     Image(nsImage: image).resizable().frame(width: 150, height: 100)
                     Image(nsImage: image)
