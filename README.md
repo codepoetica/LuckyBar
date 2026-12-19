@@ -7,7 +7,17 @@
 One menu bar icon for battery (ring), Wi-Fi (center) and volume (four dots).
 Click it for memory, storage, CPU, Wi-Fi, battery and volume.
 
-## Install
+## This fork (codepoetica)
+
+Adds Intel support (universal builds, macOS 12+), a desktop-friendly menu bar ring
+(disk/CPU instead of battery), menu-bar network speed text, CPU/GPU temperature and
+fan speed, top processes, per-volume storage, a network sparkline, microphone
+controls and an update check. Grab a universal dmg from
+[Releases](https://github.com/codepoetica/LuckyBar/releases) — same install steps as below.
+Build it yourself with `scripts/build-app.sh --universal` (needs only the Xcode Command
+Line Tools, works on Intel).
+
+## Install (upstream)
 
 Needs a Mac with Apple silicon and macOS 13 or later. It has only been tested on macOS 27.
 

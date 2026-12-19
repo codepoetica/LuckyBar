@@ -3,11 +3,14 @@ import SwiftUI
 
 struct PanelView: View {
     @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var speed: NetworkSpeed
     let switcher: WiFiSwitcher
+    @ObservedObject var checker = UpdateChecker()
 
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
     @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showNetwork") private var showNetwork = true
     @AppStorage("showStatus") private var showStatus = true
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
@@ -29,13 +32,49 @@ struct PanelView: View {
             if showStorage {
                 UsageRow(icon: "internaldrive", title: tr("Storage", "储存空间"), fraction: s.storage.fraction,
                          detail: usageText(s.storage, style: .file))
+                ForEach(s.volumes.filter { !$0.isRoot }) { volume in
+                    volumeRow(volume)
+                }
             }
             if showCPU {
                 UsageRow(icon: "cpu", title: "CPU", fraction: s.cpu, detail: nil)
+                if !s.topProcesses.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tr("Top Processes (your user)", "占用 Top 3（当前用户）"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        ForEach(s.topProcesses) { process in
+                            HStack {
+                                Text(process.name).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Text(String(format: "%.1f%%", process.cpuPercent)).monospacedDigit()
+                                Text(ByteCountFormatter.string(fromByteCount: process.memBytes, countStyle: .memory))
+                                    .monospacedDigit().foregroundStyle(.secondary)
+                                    .frame(width: 64, alignment: .trailing)
+                            }
+                            .font(.caption)
+                        }
+                    }
+                    .padding(.leading, 30)
+                }
+            }
+            temperatureRow
+            if showNetwork {
+                networkRow
             }
             if showStatus {
                 if showMemory || showStorage || showCPU { Divider() }
                 statusRows
+            }
+            if let version = checker.newerVersion {
+                Button {
+                    if let url = URL(string: "https://github.com/codepoetica/LuckyBar/releases") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Text(tr("LuckyBar \(version) available — click to update", "新版本 \(version) 可用 — 点击更新"))
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
             }
             Divider()
             footer
@@ -44,6 +83,48 @@ struct PanelView: View {
         .frame(width: 310)
         .typesetForAppLanguage()
         .id(language) // rebuilds every text as soon as the language changes
+    }
+
+    /// Compact row for a non-root volume: name left, used-of-total right.
+    private func volumeRow(_ volume: VolumeInfo) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: volume.isInternal ? "internaldrive" : "externaldrive").frame(width: 20)
+            Text(volume.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Text(usageText(Usage(used: Double(volume.used), total: Double(volume.total)), style: .file))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.leading, 30)
+    }
+
+    private var temperatureRow: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "thermometer").frame(width: 20)
+            Text(tr("Temperature", "温度")).fontWeight(.medium)
+            Spacer()
+            Text(temperatureText).monospacedDigit()
+                .foregroundColor(s.cpuTemp.map { $0 >= 85 } == true ? .red : .secondary)
+        }
+    }
+
+    private var temperatureText: String {
+        var parts: [String] = [s.cpuTemp.map { "CPU \(Int($0.rounded()))°" } ?? "CPU —"]
+        if let gpu = s.gpuTemp { parts.append("GPU \(Int(gpu.rounded()))°") }
+        if let rpm = s.fanRPM { parts.append(tr("\(rpm) RPM", "\(rpm) 转/分")) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var networkRow: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "network").frame(width: 20)
+                Text(tr("Network", "网络")).fontWeight(.medium)
+                Spacer()
+                Text("↓\(IslandView.shortFormat(speed.down)) ↑\(IslandView.shortFormat(speed.up))")
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }
+            Sparkline(values: speed.history).frame(height: 24)
+        }
     }
 
     @ViewBuilder private var statusRows: some View {
@@ -73,6 +154,7 @@ struct PanelView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(tr("Choose sound output", "选择声音输出"))
         }
+        micRow
         if expandOutputs {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(s.outputs, content: outputRow)
@@ -157,9 +239,33 @@ struct PanelView: View {
         .buttonStyle(.plain)
     }
 
+    /// Mirror of the output row for the default input (microphone) device.
+    private var micRow: some View {
+        HStack(spacing: 10) {
+            Button(action: monitor.toggleMicMute) {
+                Image(systemName: s.micMuted ? "mic.slash.fill" : "mic.fill").frame(width: 20)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(s.micMuted ? tr("Unmute microphone", "取消静音麦克风") : tr("Mute microphone", "静音麦克风"))
+            if !s.hasMic {
+                Text(tr("No microphone", "无麦克风")).foregroundStyle(.secondary)
+                Spacer()
+            } else if let micVolume = s.micVolume {
+                Slider(value: Binding(get: { micVolume }, set: monitor.setMicVolume), in: 0...1)
+                    .accessibilityLabel(tr("Microphone", "麦克风"))
+                Text(s.micMuted ? tr("Muted", "静音") : percent(micVolume))
+                    .monospacedDigit().foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+            } else {
+                Text(tr("No mic volume control", "无法调节麦克风音量")).foregroundStyle(.secondary)
+                Spacer()
+            }
+        }
+    }
+
     private var footer: some View {
         HStack {
-            CustomizeMenu()
+            CustomizeMenu(checker: checker)
             Spacer()
             Button(tr("Quit", "退出")) { NSApp.terminate(nil) }.buttonStyle(.plain)
         }
@@ -186,6 +292,30 @@ struct PanelView: View {
 }
 
 private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+
+/// Sixty seconds of download speed, newest at the right; empty history shows just the track.
+private struct Sparkline: View {
+    let values: [Double]
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Path { p in
+                    guard values.count > 1 else { return }
+                    let maximum = max(values.max() ?? 1, 1)
+                    let step = g.size.width / CGFloat(59)
+                    for (i, v) in values.enumerated() {
+                        let x = g.size.width - CGFloat(values.count - 1 - i) * step
+                        let y = g.size.height * (1 - CGFloat(min(v / maximum, 1)))
+                        if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                }
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+        }
+    }
+}
 
 private struct UsageRow: View {
     let icon: String
@@ -220,6 +350,7 @@ private struct UsageRow: View {
 
 /// The Customize menu, with the app version at the bottom.
 private struct CustomizeMenu: View {
+    let checker: UpdateChecker
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 
     @AppStorage("showMemory") private var showMemory = true
@@ -228,6 +359,9 @@ private struct CustomizeMenu: View {
     @AppStorage("showStatus") private var showStatus = true
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
     @AppStorage(MeterStyle.key) private var meterStyle = MeterStyle.both
+    @AppStorage("desktopRingMode") private var desktopRingMode = DesktopRingMode.disk
+    @AppStorage("menuBarSpeed") private var menuBarSpeed = false
+    @AppStorage("refreshInterval") private var refreshInterval = 2.0
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -237,26 +371,42 @@ private struct CustomizeMenu: View {
             Toggle("CPU", isOn: $showCPU)
             Toggle(tr("Wi-Fi, Battery, Volume", "Wi-Fi、电池、音量"), isOn: $showStatus)
             Divider()
-            Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
-                Text(tr("CPU and Memory", "CPU 和内存")).tag(MeterStyle.both)
-                Text(tr("CPU Only", "仅 CPU")).tag(MeterStyle.cpu)
-                Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
-                Text(tr("Off", "关闭")).tag(MeterStyle.off)
-            }
-            Picker(tr("Network Speed", "网速"), selection: $islandPosition) {
-                Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
-                Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
-                Text(tr("Off", "关闭")).tag(IslandPosition.off)
-            }
-            // Named in both languages so it can be found from either.
-            Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
-                Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
-                Text(verbatim: "English").tag(AppLanguage.english)
-                Text(verbatim: "简体中文").tag(AppLanguage.chinese)
+            // Group: keeps the block at 10 children for the macOS 13 SDK ViewBuilder limit.
+            Group {
+                Picker(tr("Activity Bars", "活动条"), selection: $meterStyle) {
+                    Text(tr("CPU and Memory", "CPU 和内存")).tag(MeterStyle.both)
+                    Text(tr("CPU Only", "仅 CPU")).tag(MeterStyle.cpu)
+                    Text(tr("Memory Only", "仅内存")).tag(MeterStyle.memory)
+                    Text(tr("Off", "关闭")).tag(MeterStyle.off)
+                }
+                Picker(tr("Network Speed", "网速"), selection: $islandPosition) {
+                    Text(tr("Beside the Notch", "刘海两侧")).tag(IslandPosition.sides)
+                    Text(tr("Below the Notch", "刘海下方")).tag(IslandPosition.below)
+                    Text(tr("Off", "关闭")).tag(IslandPosition.off)
+                }
+                // Macs without a battery only; a no-op on laptops.
+                Picker(tr("Desktop Ring", "桌面圆环"), selection: $desktopRingMode) {
+                    Text(tr("Disk Usage", "磁盘占用")).tag(DesktopRingMode.disk)
+                    Text("CPU").tag(DesktopRingMode.cpu)
+                    Text(tr("Off", "关闭")).tag(DesktopRingMode.off)
+                }
+                Toggle(tr("Menu Bar Speed", "菜单栏网速"), isOn: $menuBarSpeed)
+                Picker(tr("Refresh Every", "刷新频率"), selection: $refreshInterval) {
+                    Text(tr("1 second", "1 秒")).tag(1.0)
+                    Text(tr("2 seconds", "2 秒")).tag(2.0)
+                    Text(tr("5 seconds", "5 秒")).tag(5.0)
+                }
+                // Named in both languages so it can be found from either.
+                Picker(tr("Language (语言)", "语言 (Language)"), selection: $language) {
+                    Text(tr("Same as System", "跟随系统")).tag(AppLanguage.system)
+                    Text(verbatim: "English").tag(AppLanguage.english)
+                    Text(verbatim: "简体中文").tag(AppLanguage.chinese)
+                }
+                Button(tr("Check for Updates…", "检查更新…")) { checker.checkNow() }
             }
             Divider()
             Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
-                get: { SMAppService.mainApp.status == .enabled }, set: setOpenAtLogin))
+                get: { Self.openAtLoginEnabled }, set: setOpenAtLogin))
             Divider()
             Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
         }
@@ -264,11 +414,24 @@ private struct CustomizeMenu: View {
         .fixedSize()
     }
 
+    /// 13+ asks SMAppService; macOS 12 mirrors our own SMLoginItemSetEnabled write
+    /// (SMCopyLoginItems is gone from the SDK, so the system list itself is unreadable
+    /// there — a manual change in System Settings won't reflect until we set it again).
+    private static var openAtLoginEnabled: Bool {
+        if #available(macOS 13, *) { return SMAppService.mainApp.status == .enabled }
+        return UserDefaults.standard.bool(forKey: "legacyOpenAtLogin")
+    }
+
     private func setOpenAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            NSAlert(error: error).runModal()
+        if #available(macOS 13, *) {
+            do {
+                if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        } else {
+            SMLoginItemSetEnabled("com.codepoetica.luckybar.helper" as CFString, enabled)
+            UserDefaults.standard.set(enabled, forKey: "legacyOpenAtLogin")
         }
     }
 }

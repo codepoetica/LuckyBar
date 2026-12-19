@@ -1,0 +1,98 @@
+// Assertions for pure logic. Each testXxx() is called from TestMain.swift.
+import Foundation
+
+func testShortFormat() {
+    expectEqual("shortFormat 43K", IslandView.shortFormat(43_000), "43K")
+    expectEqual("shortFormat 3.3M", IslandView.shortFormat(3_300_000), "3.3M")
+}
+
+func testDesktopRingFraction() {
+    let half = Usage(used: 400, total: 800)
+    expectEqual("ring disk fraction", StatusIcon.desktopRingFraction(.disk, storage: half, cpu: 0.3), 0.5)
+    expectEqual("ring cpu fraction", StatusIcon.desktopRingFraction(.cpu, storage: nil, cpu: 0.3), 0.3)
+    expectTrue("ring off is nil", StatusIcon.desktopRingFraction(.off, storage: half, cpu: 0.3) == nil)
+    expectTrue("ring disk without storage is nil", StatusIcon.desktopRingFraction(.disk, storage: nil, cpu: 0.3) == nil)
+    expectTrue("ring clamps cpu", StatusIcon.desktopRingFraction(.cpu, storage: nil, cpu: 1.7)! == 1.0)
+}
+
+func testSMCDecode() {
+    expectEqual("sp78 decode", SMCValue.decode(type: 0x7370_3738, bytes: [0x12, 0x34]), 4660.0 / 256.0)
+    expectEqual("sp78 negative", SMCValue.decode(type: 0x7370_3738, bytes: [0xFF, 0x00]), -1.0)
+    expectEqual("fpe2 decode", SMCValue.decode(type: 0x6670_6532, bytes: [0x10, 0x00]), 1024.0)
+    expectEqual("ui8 decode", SMCValue.decode(type: 0x7569_38, bytes: [0x2A]), 42.0)
+    expectTrue("unknown type is nil", SMCValue.decode(type: 0x6162_6364, bytes: [1, 2]) == nil)
+    expectTrue("short bytes are nil", SMCValue.decode(type: 0x7370_3738, bytes: [0x12]) == nil)
+    expectTrue("empty bytes are nil", SMCValue.decode(type: 0x7569_38, bytes: []) == nil)
+}
+
+func testSMCProbeOrder() {
+    let hit = SMCValue(type: 0x7370_3738, bytes: [0x1E, 0x00]) // 30.0°C
+    let onlyGPU = SMCValue(type: 0x7370_3738, bytes: [0x28, 0x00]) // 40.0°C
+    // First cpu key that responds wins, even if later keys would also answer.
+    let cpuMiss = SMCTemperature.read(lookup: { $0 == "TC0P" ? nil : hit }) // TC0P misses, TC0D hits
+    expectEqual("probe falls to second key", cpuMiss.cpuTemp, 30.0)
+    let allMiss = SMCTemperature.read(lookup: { _ in nil })
+    expectTrue("all keys miss → all nil", allMiss.cpuTemp == nil && allMiss.gpuTemp == nil && allMiss.fanRPM == nil)
+    // gpu/fan are independent probes.
+    let gpuOnly = SMCTemperature.read(lookup: { $0 == "GPU" ? onlyGPU : nil })
+    expectTrue("gpu hit", gpuOnly.gpuTemp == 40.0)
+    expectTrue("cpu untouched by gpu hit", gpuOnly.cpuTemp == nil)
+}
+
+func testSpeedSample() {
+    let speed = NetworkSpeed()
+    speed.sample(totals: ["en0": (1_000_000, 500_000)], now: 100) // baseline only
+    expectEqual("first sample no rate", speed.down, 0.0)
+    speed.sample(totals: ["en0": (1_500_000, 600_000)], now: 101)
+    expectEqual("rate from delta", speed.down, 500_000.0)
+    speed.sample(totals: ["en0": (10, 10)], now: 102) // counter reset: interface skipped
+    expectEqual("counter reset skips interface", speed.down, 0.0)
+    speed.sample(totals: ["en0": (1_500_000, 600_000)], now: 101) // time went backward
+    expectEqual("time regression keeps zero", speed.down, 0.0)
+}
+
+func testSpeedHistory() {
+    let speed = NetworkSpeed()
+    var totals: [String: (received: UInt64, sent: UInt64)] = ["en0": (0, 0)]
+    for i in 1...65 {
+        let next = totals.mapValues { (received: $0.received + 1000, sent: $0.sent) }
+        speed.sample(totals: next, now: Double(i))
+        totals = next
+    }
+    expectEqual("history capped at 60", speed.history.count, 60)
+    expectEqual("history drops oldest", speed.history.first!, 1000.0)
+    expectEqual("history keeps newest", speed.history.last!, 1000.0)
+}
+
+func testVolumesSelect() {
+    func volume(_ name: String, ejectable: Bool = false, builtIn: Bool = false) -> VolumeInfo {
+        VolumeInfo(name: name, used: 1, total: 10, isRoot: false, isEjectable: ejectable, isInternal: builtIn)
+    }
+    let root = VolumeInfo(name: "Macintosh HD", used: 1, total: 10, isRoot: true, isEjectable: false, isInternal: true)
+    let usb = volume("USB Stick", ejectable: true)
+    let network = volume("Share", ejectable: true)
+    let dataDisk = volume("Zebra", builtIn: true)
+    let hidden = volume(".Spotlight-V100", ejectable: true)
+    let backup = volume("com.apple.TimeMachine.2026-12-20.local", ejectable: true)
+    let preboot = volume("Preboot", builtIn: true)
+    let vm = volume("VM", builtIn: true)
+    let result = Volumes.select([network, backup, hidden, dataDisk, usb, root, preboot, vm])
+    expectEqual("kept count", result.count, 4)
+    expectEqual("root first", result[0].name, "Macintosh HD")
+    expectEqual("then alphabetical", [result[1].name, result[2].name, result[3].name], ["Share", "USB Stick", "Zebra"])
+}
+
+func testProcessCPUPercent() {
+    expectEqual("cpu percent one-core basis", ProcessSampler.cpuPercent(deltaMicros: 500_000, intervalMicros: 2_000_000), 25.0)
+    expectEqual("zero delta is zero", ProcessSampler.cpuPercent(deltaMicros: 0, intervalMicros: 2_000_000), 0.0)
+    expectTrue("zero interval skipped", ProcessSampler.cpuPercent(deltaMicros: 100, intervalMicros: 0) == nil)
+}
+
+func testVersionCompare() {
+    expectEqual("numeric compare", VersionCompare.compare("0.10.0", "0.9.0"), ComparisonResult.orderedDescending)
+    expectEqual("equal", VersionCompare.compare("0.3.0", "0.3.0"), ComparisonResult.orderedSame)
+    expectEqual("v prefix tolerated", VersionCompare.compare("v0.4", "0.4.0"), ComparisonResult.orderedSame)
+    expectEqual("missing segment is zero", VersionCompare.compare("0.3", "0.3.0"), ComparisonResult.orderedSame)
+    expectEqual("non-numeric is zero", VersionCompare.compare("x.y", "0.1.0"), ComparisonResult.orderedAscending)
+    expectEqual("empty is zero", VersionCompare.compare("", "0.1"), ComparisonResult.orderedAscending)
+}

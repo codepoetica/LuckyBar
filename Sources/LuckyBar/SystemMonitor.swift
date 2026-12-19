@@ -14,6 +14,7 @@ struct Battery: Equatable {
 
 enum WiFi: Equatable {
     case off
+    case noDevice
     case disconnected
     case connected(bars: Int, rssi: Int)
 }
@@ -30,12 +31,20 @@ struct Snapshot: Equatable {
     var ssid: String? // nil without Location permission
     var volume: Double?
     var isMuted = false
+    var hasMic = false
+    var micVolume: Double?
+    var micMuted = false
     var outputs: [AudioOutput] = []
     var currentOutput: UInt32 = 0
     var memory = Usage(used: 0, total: 0)
     var storage = Usage(used: 0, total: 0)
+    var volumes: [VolumeInfo] = []
     var memoryPressure = 1 // 1 normal, 2 warning, 4 critical
     var cpu = 0.0
+    var topProcesses: [TopProcess] = [] // sampled only while the panel is open
+    var cpuTemp: Double?
+    var gpuTemp: Double?
+    var fanRPM: Int?
     var power: PowerDetails? // read only while the panel is open
 }
 
@@ -44,9 +53,12 @@ final class SystemMonitor: ObservableObject {
     @Published private(set) var snapshot = Snapshot()
 
     private let audio = AudioVolume()
+    private let mic = AudioInput()
     private var timer: Timer?
     private let cpuLoad = CPULoad()
+    private let processSampler = ProcessSamplerState()
     private var lastStorageRead: TimeInterval?
+    private var lastTemperatureRead: TimeInterval = -5
 
     /// Storage and the network name only appear in the panel and are slow to read,
     /// so they are left alone while it is closed.
@@ -55,13 +67,34 @@ final class SystemMonitor: ObservableObject {
     init() {
         audio.onChange = { [weak self] in self?.refreshVolume() }
         refreshVolume() // sound outputs; later changes arrive through onChange
+        mic.onChange = { [weak self] in self?.refreshMic() }
+        refreshMic() // microphone; later changes arrive through onChange
         refresh()
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
-        timer.tolerance = 0.4
+        restartTimer()
+    }
+
+    /// Legal intervals (Customize picker); anything else falls back to 2s.
+    private static func storedInterval() -> TimeInterval {
+        let stored = UserDefaults.standard.double(forKey: "refreshInterval")
+        return [1.0, 2.0, 5.0].contains(stored) ? stored : 2
+    }
+
+    private func restartTimer() {
+        timer?.invalidate()
+        let interval = Self.storedInterval()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.refresh() }
+        timer.tolerance = interval * 0.2
         // Default mode only: the timer pauses while a menu is open. Each refresh redraws the panel,
         // and SwiftUI then replaces the Customize submenus, closing the one under the pointer.
         RunLoop.main.add(timer, forMode: .default)
         self.timer = timer
+    }
+
+    /// Stores the interval and rebuilds the poll timer on the next main-loop turn.
+    func setInterval(_ seconds: TimeInterval) {
+        guard [1.0, 2.0, 5.0].contains(seconds) else { return }
+        UserDefaults.standard.set(seconds, forKey: "refreshInterval")
+        DispatchQueue.main.async { self.restartTimer() }
     }
 
     func refresh() {
@@ -73,13 +106,34 @@ final class SystemMonitor: ObservableObject {
         next.memory = Self.readMemory() ?? next.memory
         next.memoryPressure = Self.readMemoryPressure()
         next.cpu = cpuLoad.read() ?? next.cpu
-        if isPanelOpen || lastStorageRead == nil {
+        // SMC readings change slowly and the user client call costs a round trip: every 5s is plenty.
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if uptime - lastTemperatureRead >= 5 {
+            lastTemperatureRead = uptime
+            let temperature = SMCTemperature.read()
+            next.cpuTemp = temperature.cpuTemp
+            next.gpuTemp = temperature.gpuTemp
+            next.fanRPM = temperature.fanRPM
+        } else {
+            next.cpuTemp = snapshot.cpuTemp
+            next.gpuTemp = snapshot.gpuTemp
+            next.fanRPM = snapshot.fanRPM
+        }
+        if isPanelOpen || DesktopRingMode.current != .off || lastStorageRead == nil {
             next.ssid = CWWiFiClient.shared().interface()?.ssid()
             next.power = next.battery == nil ? nil : PowerDetails.read()
+            if isPanelOpen {
+                next.topProcesses = processSampler.sample(now: ProcessInfo.processInfo.systemUptime)
+            } else {
+                next.topProcesses = snapshot.topProcesses
+            }
             let now = ProcessInfo.processInfo.systemUptime
             if lastStorageRead.map({ now - $0 >= 30 }) ?? true {
                 next.storage = Self.readStorage() ?? next.storage
+                next.volumes = Volumes.select(Volumes.fetch())
                 lastStorageRead = now
+            } else {
+                next.volumes = snapshot.volumes
             }
         }
         if next != snapshot { snapshot = next }
@@ -98,6 +152,24 @@ final class SystemMonitor: ObservableObject {
     func toggleMute() {
         audio.setMuted(!audio.isMuted)
         refreshVolume()
+    }
+
+    func setMicVolume(_ level: Double) {
+        mic.setLevel(level)
+        refreshMic()
+    }
+
+    func toggleMicMute() {
+        mic.setMuted(!mic.isMuted)
+        refreshMic()
+    }
+
+    private func refreshMic() {
+        var next = snapshot
+        next.hasMic = mic.hasDevice
+        next.micVolume = mic.level
+        next.micMuted = mic.isMuted
+        if next != snapshot { snapshot = next }
     }
 
     private func refreshVolume() {
@@ -131,7 +203,9 @@ final class SystemMonitor: ObservableObject {
     }
 
     private static func readWiFi() -> WiFi {
-        guard let interface = CWWiFiClient.shared().interface(), interface.powerOn() else { return .off }
+        // nil interface = no Wi-Fi hardware at all (distinct from hardware switched off).
+        guard let interface = CWWiFiClient.shared().interface() else { return .noDevice }
+        guard interface.powerOn() else { return .off }
         let rssi = interface.rssiValue() // 0 when not associated
         guard rssi != 0 else { return .disconnected }
         return .connected(bars: rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1, rssi: rssi)
