@@ -391,6 +391,10 @@ private struct CustomizeMenu: View {
     @AppStorage("desktopRingMode") private var desktopRingMode = DesktopRingMode.disk
     @AppStorage("menuBarSpeed") private var menuBarSpeed = false
     @AppStorage("refreshInterval") private var refreshInterval = 2.0
+    @AppStorage("showBluetooth") private var showBluetooth = true
+    @AppStorage("showNowPlaying") private var showNowPlaying = true
+    @AppStorage("showBrightness") private var showBrightness = true
+    @AppStorage("showFocus") private var showFocus = true
     @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
@@ -433,13 +437,19 @@ private struct CustomizeMenu: View {
                     Text(verbatim: "简体中文").tag(AppLanguage.chinese)
                 }
                 Button(tr("Check for Updates…", "检查更新…")) { checker.checkNow() }
+            }
+            Group {
+                Toggle(tr("Bluetooth", "蓝牙"), isOn: $showBluetooth)
+                Toggle(tr("Now Playing", "正在播放"), isOn: $showNowPlaying)
+                Toggle(tr("Brightness", "亮度"), isOn: $showBrightness)
+                Toggle(tr("Focus", "专注"), isOn: $showFocus)
                 Toggle(tr("Status Bar Manager", "状态栏管理"), isOn: $showStatusbarManager)
+                Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
             }
             Divider()
             Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
                 get: { Self.openAtLoginEnabled }, set: setOpenAtLogin))
             Divider()
-            Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

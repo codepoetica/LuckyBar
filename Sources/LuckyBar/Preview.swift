@@ -96,7 +96,29 @@ sample(0.8, .off, 0)]
              to: folder.appendingPathComponent("island.png"))
         speed.stop()
         let switcher = WiFiSwitcher()
+        let panelFeatureKeys = ["showBluetooth", "showNowPlaying", "showBrightness", "showFocus", "showStatusbarManager"]
+        let previousPanelFeatures = panelFeatureKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        panelFeatureKeys.forEach { UserDefaults.standard.set(true, forKey: $0) }
         save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
+        for (key, value) in previousPanelFeatures {
+            if let value { UserDefaults.standard.set(value, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        let previewMedia = MediaNowPlaying()
+        let previewBluetooth = BluetoothManager()
+        let previewBrightness = BrightnessController()
+        let previewFocus = FocusController()
+        let previewStatusbar = StatusbarManager()
+        save(VStack(alignment: .leading, spacing: 14) {
+            NowPlayingRow(media: previewMedia)
+            BluetoothSection(manager: previewBluetooth)
+            if previewBrightness.supported { BrightnessRow(brightness: previewBrightness) }
+            FocusRow(focus: previewFocus)
+            Divider()
+            StatusbarSectionView(manager: previewStatusbar)
+        }
+        .padding(16).frame(width: 310).typesetForAppLanguage(),
+             to: folder.appendingPathComponent("features.png"), settle: 20.0)
         // Re-selecting the current output proves the call works without changing the sound.
         print("outputs", monitor.snapshot.outputs.map { "\($0.name) [\($0.symbol)]" },
               "reselect current:", AudioVolume().select(monitor.snapshot.currentOutput))
@@ -151,13 +173,13 @@ sample(0.8, .off, 0)]
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
     }
 
-    private static func save<V: View>(_ view: V, to url: URL) {
+    private static func save<V: View>(_ view: V, to url: URL, settle: TimeInterval = 0.3) {
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(settle))
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
