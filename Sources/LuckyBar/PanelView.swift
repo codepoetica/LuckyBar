@@ -6,7 +6,6 @@ struct PanelView: View {
     @ObservedObject var speed: NetworkSpeed
     let switcher: WiFiSwitcher
     @ObservedObject var checker = UpdateChecker()
-    @ObservedObject var statusbarManager: StatusbarManager
 
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
@@ -17,7 +16,6 @@ struct PanelView: View {
     @AppStorage("showNowPlaying") private var showNowPlaying = true
     @AppStorage("showBrightness") private var showBrightness = true
     @AppStorage("showFocus") private var showFocus = true
-    @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @StateObject private var bluetoothManager = BluetoothManager()
     @StateObject private var media = MediaNowPlaying()
     @StateObject private var brightness = BrightnessController()
@@ -80,10 +78,6 @@ struct PanelView: View {
             if showStatus {
                 if showMemory || showStorage || showCPU { Divider() }
                 statusRows
-            }
-            if showStatusbarManager {
-                Divider()
-                StatusbarSectionView(manager: statusbarManager)
             }
             if let version = checker.newerVersion {
                 Button {
@@ -395,7 +389,6 @@ private struct CustomizeMenu: View {
     @AppStorage("showNowPlaying") private var showNowPlaying = true
     @AppStorage("showBrightness") private var showBrightness = true
     @AppStorage("showFocus") private var showFocus = true
-    @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -443,7 +436,6 @@ private struct CustomizeMenu: View {
                 Toggle(tr("Now Playing", "正在播放"), isOn: $showNowPlaying)
                 Toggle(tr("Brightness", "亮度"), isOn: $showBrightness)
                 Toggle(tr("Focus", "专注"), isOn: $showFocus)
-                Toggle(tr("Status Bar Manager", "状态栏管理"), isOn: $showStatusbarManager)
                 Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
             }
             Divider()
