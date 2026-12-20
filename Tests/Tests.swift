@@ -289,6 +289,56 @@ func testFocusMatchingAndReadback() {
     expectTrue("untrusted toggle skipped", untrusted == nil && !called)
 }
 
+func testStatusbarBulkOperationsUseStableSnapshot() {
+    let suite = UserDefaults(suiteName: "test-statusbar-bulk")!
+    suite.removePersistentDomain(forName: "test-statusbar-bulk")
+    var onScreen = true
+    var scans = 0
+    var parked: [String] = []
+    var restored: [String] = []
+    let manager = StatusbarManager(defaults: suite, enumerateItems: {
+        scans += 1
+        return [StatusbarItem(ownerBundleID: "a", ownerName: "A", title: "A",
+                              position: .zero, isOnScreen: onScreen, isSystem: false)]
+    }, parkItem: { item in
+        onScreen = false
+        parked.append(item.title)
+        return true
+    }, restoreItem: { _, item in
+        onScreen = true
+        restored.append(item.title)
+        return true
+    })
+    manager.refresh()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    scans = 0
+    manager.collapseAll()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    expectEqual("collapse refreshes only after parking", scans, 1)
+    expectEqual("collapse uses loaded item", parked, ["A"])
+    manager.restoreAll()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    expectEqual("restore refreshes only after restoring", scans, 2)
+    expectEqual("restore uses loaded off-screen item", restored, ["A"])
+}
+
+func testStatusbarPositionWriteVerification() {
+    let target = CGPoint(x: -20000, y: -20000)
+    let applied = StatusbarAxEmitter.applyPosition(target, write: { _ in .failure }, read: { target })
+    expectTrue("AX error with applied position succeeds", applied)
+    let unchanged = StatusbarAxEmitter.applyPosition(target, write: { _ in .failure }, read: { .zero })
+    expectTrue("AX error with unchanged position fails", !unchanged)
+}
+
+func testCollapsePreservesClock() {
+    let clock = StatusbarItem(ownerBundleID: "com.apple.controlcenter", ownerName: "ControlCenter", title: "时钟",
+                              position: .zero, isOnScreen: true, isSystem: true)
+    let wifi = StatusbarItem(ownerBundleID: "com.apple.controlcenter", ownerName: "ControlCenter", title: "Wi‑Fi",
+                             position: .zero, isOnScreen: true, isSystem: true)
+    let candidates = ParkedItems.collapseCandidates([clock, wifi])
+    expectEqual("collapse preserves clock", candidates.map(\.title), ["Wi‑Fi"])
+}
+
 func testStatusbarMenuBarAttributeShape() {
     let element = AXUIElementCreateApplication(getpid())
     expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)

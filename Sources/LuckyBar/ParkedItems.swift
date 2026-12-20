@@ -48,6 +48,15 @@ enum ParkedItems {
         items.filter { $0.ownerBundleID != selfBundleID }
     }
 
+    static func collapseCandidates(_ items: [StatusbarItem]) -> [StatusbarItem] {
+        items.filter { item in
+            guard item.isOnScreen else { return false }
+            let isClock = item.ownerBundleID == "com.apple.controlcenter"
+                && (item.title == "时钟" || item.title.caseInsensitiveCompare("Clock") == .orderedSame)
+            return !isClock
+        }
+    }
+
     /// Re-park items matching parked records (G7 replay); returns count parked.
     static func reapply(items: [StatusbarItem], records: [ParkedRecord], park: (StatusbarItem) -> Bool) -> Int {
         var count = 0
@@ -136,10 +145,28 @@ final class StatusbarAxEmitter {
         return setPosition(element, record.position)
     }
 
-    private func setPosition(_ element: AXUIElement, _ position: CGPoint) -> Bool {
+    static func applyPosition(_ position: CGPoint, write: (AXValue) -> AXError,
+                              read: () -> CGPoint?) -> Bool {
         var point = position
         guard let value = AXValueCreate(.cgPoint, &point) else { return false }
-        return AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value) == .success
+        _ = write(value)
+        // Ventura can report AXErrorFailure even after applying the write. Trust
+        // the observable position, not that contradictory return code.
+        for attempt in 0..<5 {
+            if let actual = read(), abs(actual.x - position.x) < 0.5 && abs(actual.y - position.y) < 0.5 {
+                return true
+            }
+            if attempt < 4 { Thread.sleep(forTimeInterval: 0.02) }
+        }
+        return false
+    }
+
+    private func setPosition(_ element: AXUIElement, _ position: CGPoint) -> Bool {
+        Self.applyPosition(position, write: {
+            AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, $0)
+        }, read: {
+            Self.point(element, kAXPositionAttribute)
+        })
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String? {

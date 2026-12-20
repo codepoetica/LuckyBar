@@ -15,29 +15,39 @@ enum StatusbarSection {
 final class StatusbarManager: ObservableObject {
     @Published private(set) var items: [StatusbarItem] = []
     @Published private(set) var parkedRecords: [ParkedRecord] = []
-    let ax = StatusbarAxEmitter()
+    let ax: StatusbarAxEmitter
     private let defaults: UserDefaults
+    private let enumerateItems: () -> [StatusbarItem]
+    private let parkItem: (StatusbarItem) -> Bool
+    private let restoreItem: (ParkedRecord, StatusbarItem) -> Bool
 
     var axTrusted: Bool { ax.axTrusted }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         enumerateItems: (() -> [StatusbarItem])? = nil,
+         parkItem: ((StatusbarItem) -> Bool)? = nil,
+         restoreItem: ((ParkedRecord, StatusbarItem) -> Bool)? = nil) {
+        let emitter = StatusbarAxEmitter()
+        ax = emitter
         self.defaults = defaults
+        self.enumerateItems = enumerateItems ?? { emitter.enumerate() }
+        self.parkItem = parkItem ?? { emitter.park($0) }
+        self.restoreItem = restoreItem ?? { emitter.restore(record: $0, for: $1) }
         parkedRecords = ParkedItems.load(defaults: defaults)
     }
 
     /// Enumerates off-main so a slow AX sweep never blocks the panel.
     func refresh() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let items = ParkedItems.visible(self?.ax.enumerate() ?? [])
-            DispatchQueue.main.async {
-                self?.items = items
-            }
+            guard let self else { return }
+            let items = ParkedItems.visible(enumerateItems())
+            DispatchQueue.main.async { self.items = items }
         }
     }
 
     func toggle(_ item: StatusbarItem) {
         if item.isOnScreen {
-            guard ax.park(item) else { return }
+            guard parkItem(item) else { return }
             var records = parkedRecords
             records.append(ParkedRecord(ownerBundleID: item.ownerBundleID, title: item.title,
                                         position: item.position, parkedAt: Date()))
@@ -45,7 +55,7 @@ final class StatusbarManager: ObservableObject {
             ParkedItems.save(records, defaults: defaults)
         } else {
             guard let record = ParkedItems.match(parked: parkedRecords, item: item) else { return }
-            _ = ax.restore(record: record, for: item)
+            _ = restoreItem(record, item)
             parkedRecords = parkedRecords.filter { $0 != record }
             ParkedItems.save(parkedRecords, defaults: defaults)
         }
@@ -53,18 +63,18 @@ final class StatusbarManager: ObservableObject {
     }
 
     func collapseAll() {
-        refresh()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            let items = self.items
-            DispatchQueue.main.async { self.collapse(items: items) }
+        let current = items
+        guard !current.isEmpty else {
+            refresh()
+            return
         }
+        collapse(items: current)
     }
 
     private func collapse(items: [StatusbarItem]) {
         var records = parkedRecords
-        for item in items where item.isOnScreen {
-            guard ax.park(item) else { continue }
+        for item in ParkedItems.collapseCandidates(items) {
+            guard parkItem(item) else { continue }
             let record = ParkedRecord(ownerBundleID: item.ownerBundleID, title: item.title,
                                       position: item.position, parkedAt: Date())
             if !records.contains(record) { records.append(record) }
@@ -75,19 +85,19 @@ final class StatusbarManager: ObservableObject {
     }
 
     func restoreAll() {
-        refresh()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            let items = self.items
-            let records = self.parkedRecords
-            DispatchQueue.main.async { self.restore(items: items, records: records) }
+        let current = items
+        let records = parkedRecords
+        guard !current.isEmpty else {
+            refresh()
+            return
         }
+        restore(items: current, records: records)
     }
 
     private func restore(items: [StatusbarItem], records: [ParkedRecord]) {
         for item in items where !item.isOnScreen {
             if let record = ParkedItems.match(parked: records, item: item) {
-                _ = ax.restore(record: record, for: item)
+                _ = restoreItem(record, item)
             }
         }
         parkedRecords = []
