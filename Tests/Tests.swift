@@ -1,5 +1,6 @@
 // Assertions for pure logic. Each testXxx() is called from TestMain.swift.
 import Foundation
+import ApplicationServices
 
 func testShortFormat() {
     expectEqual("shortFormat 43K", IslandView.shortFormat(43_000), "43K")
@@ -181,6 +182,13 @@ func testParkedItemsReapply() {
                                     park: { item in parked.append(item.title); return true })
     expectEqual("reapply parks only matches", count, 1)
     expectEqual("reapply parked the hit", parked, ["A"])
+}
+
+func testStatusbarMenuBarAttributeShape() {
+    let element = AXUIElementCreateApplication(getpid())
+    expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)
+    expectEqual("array AXMenuBar tolerated", StatusbarAxEmitter.menuBars(from: [element] as CFArray).count, 1)
+    expectEqual("missing AXMenuBar rejected", StatusbarAxEmitter.menuBars(from: nil).count, 0)
 }
 
 func testStatusbarExcludesSelf() {
