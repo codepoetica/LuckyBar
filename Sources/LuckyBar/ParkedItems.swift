@@ -81,6 +81,8 @@ final class StatusbarAxEmitter {
         AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary)
     }
 
+    static let menuBarAttribute = "AXExtrasMenuBar"
+
     static func menuBars(from value: CFTypeRef?) -> [AXUIElement] {
         guard let value else { return [] }
         if CFGetTypeID(value) == AXUIElementGetTypeID() {
@@ -97,7 +99,7 @@ final class StatusbarAxEmitter {
             guard let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier else { continue }
             let appElement = AXUIElementCreateApplication(app.processIdentifier)
             var menuBarsValue: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(appElement, kAXMenuBarAttribute as CFString, &menuBarsValue) == .success else { continue }
+            guard AXUIElementCopyAttributeValue(appElement, Self.menuBarAttribute as CFString, &menuBarsValue) == .success else { continue }
             for bar in Self.menuBars(from: menuBarsValue) {
                 var childrenValue: CFTypeRef?
                 guard AXUIElementCopyAttributeValue(bar, kAXChildrenAttribute as CFString, &childrenValue) == .success,

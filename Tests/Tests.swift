@@ -272,6 +272,7 @@ func testStatusbarMenuBarAttributeShape() {
     expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)
     expectEqual("array AXMenuBar tolerated", StatusbarAxEmitter.menuBars(from: [element] as CFArray).count, 1)
     expectEqual("missing AXMenuBar rejected", StatusbarAxEmitter.menuBars(from: nil).count, 0)
+    expectEqual("status items use extras menu bar", StatusbarAxEmitter.menuBarAttribute, "AXExtrasMenuBar")
 }
 
 func testStatusbarExcludesSelf() {
