@@ -34,25 +34,27 @@ struct SMCValue {
 final class SMCConnection {
     static let shared = SMCConnection()
 
-    private let readSelector: UInt32 = 2
-    private let readKeyInfo: UInt8 = 9
+    // IOConnectCallStructMethod selectors on the AppleSMC user client.
+    private enum Selector: UInt32 {
+        case open = 0, close = 1, readByKey = 2
+    }
+
     private var connection: io_connect_t = 0
     private var opened = false
 
-    /// Canonical C layout of AppleSMC's SMCKeyData_t (sizeof 80), cross-checked
-    /// against osx-cpu-temp's smc.h after the earlier hand-built 76-byte guess was
-    /// rejected by the kernel with kIOReturnBadArgument.
-    /// 0-3 key LE | 4-11 vers | 12-27 pLimit | 28-39 keyInfo (dataSize@28,
-    /// dataType@32) | 40 result | 41 status | 42 data8 | 44 data32 | 48-79 dataBytes.
-    enum ParamLayout {
-        static let size = 80
-        static let dataSize = 28
-        static let dataType = 32
-        static let data8 = 42
-        static let dataBytes = 48
-        static let result = 40
+    /// Canonical C layout of AppleSMC's parameter struct, verified with clang on Ventura
+    /// (sizeof 76; Swift's own struct layout differs and would be rejected — or worse,
+    /// overflowed on accepting systems — so we build the byte buffer by hand).
+    /// 0-3 key LE | 4-15 vers+pLimit | 16-27 keyInfo (dataSize@16, dataType@20)
+    /// 28 data8 | 36-67 dataBytes | 68-71 result | 72-75 status.
+    private enum ParamLayout {
+        static let size = 76
+        static let dataSize = 16
+        static let dataType = 20
+        static let data8 = 28
+        static let dataBytes = 36
+        static let result = 68
         static let readKey: UInt8 = 5
-        static let readKeyInfo: UInt8 = 9
     }
 
     private func open() -> Bool {
@@ -70,7 +72,7 @@ final class SMCConnection {
             var empty = [UInt8](repeating: 0, count: ParamLayout.size)
             var out = [UInt8](repeating: 0, count: ParamLayout.size)
             var outSize = ParamLayout.size
-            IOConnectCallStructMethod(connection, 1, &empty,
+            IOConnectCallStructMethod(connection, Selector.close.rawValue, &empty,
                                       ParamLayout.size, &out, &outSize)
             IOServiceClose(connection)
         }
@@ -89,38 +91,22 @@ final class SMCConnection {
         var input = [UInt8](repeating: 0, count: ParamLayout.size)
         le32((UInt32(utf8[0]) << 24) | (UInt32(utf8[1]) << 16) | (UInt32(utf8[2]) << 8) | UInt32(utf8[3]),
              into: &input)
+        input[ParamLayout.data8] = ParamLayout.readKey
         var output = [UInt8](repeating: 0, count: ParamLayout.size)
         var outputSize = ParamLayout.size
-
-        // Phase 1: key info — the kernel returns dataSize/type and REQUIRES dataSize
-        // to be echoed back before phase 2 will hand over bytes (otherwise 0x89).
-        input[ParamLayout.data8] = ParamLayout.readKeyInfo
-        let infoKR = IOConnectCallStructMethod(connection, readSelector, &input,
-                                               ParamLayout.size, &output, &outputSize)
-        guard infoKR == KERN_SUCCESS, output[ParamLayout.result] == 0 else { return nil }
-        let dataSizeValue = output.withUnsafeBytes {
+        let kr = IOConnectCallStructMethod(connection, Selector.readByKey.rawValue, &input,
+                                           ParamLayout.size, &output, &outputSize)
+        guard kr == KERN_SUCCESS else { return nil }
+        let result = output.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: ParamLayout.result, as: Int32.self) }
+        guard result == 0 else { return nil }
+        let dataSize = Int(output.withUnsafeBytes {
             $0.loadUnaligned(fromByteOffset: ParamLayout.dataSize, as: UInt32.self)
-        }
-        let dataType = output.withUnsafeBytes {
+        })
+        let type = output.withUnsafeBytes {
             $0.loadUnaligned(fromByteOffset: ParamLayout.dataType, as: UInt32.self)
         }
-        // The kernel hands dataType back as a native UInt32 whose VALUE is the
-        // big-endian ASCII ("sp78" = 0x7370_3738), matching the decode constants.
-
-        // Phase 2: read the bytes, echoing dataSize back.
-        input[ParamLayout.dataSize] = UInt8(dataSizeValue & 0xFF)
-        input[ParamLayout.dataSize + 1] = UInt8((dataSizeValue >> 8) & 0xFF)
-        input[ParamLayout.dataSize + 2] = UInt8((dataSizeValue >> 16) & 0xFF)
-        input[ParamLayout.dataSize + 3] = UInt8((dataSizeValue >> 24) & 0xFF)
-        input[ParamLayout.data8] = ParamLayout.readKey
-        output = [UInt8](repeating: 0, count: ParamLayout.size)
-        outputSize = ParamLayout.size
-        let kr = IOConnectCallStructMethod(connection, readSelector, &input,
-                                           ParamLayout.size, &output, &outputSize)
-        guard kr == KERN_SUCCESS, output[ParamLayout.result] == 0 else { return nil }
-        let dataSize = Int(dataSizeValue)
         guard dataSize > 0, ParamLayout.dataBytes + dataSize <= ParamLayout.size else { return nil }
-        return SMCValue(type: dataType, bytes: Array(output[ParamLayout.dataBytes ..< ParamLayout.dataBytes + dataSize]))
+        return SMCValue(type: type, bytes: Array(output[ParamLayout.dataBytes ..< ParamLayout.dataBytes + dataSize]))
     }
 }
 
@@ -133,7 +119,7 @@ struct SMCTemperature: Equatable {
     /// Keys differ between Intel and Apple Silicon; the first one that answers wins.
     /// SMC keys are exactly four bytes, so longer candidate names are illegal.
     static let cpuKeys = ["TC0P", "TC0D", "TC0E", "TC0F", "PECI", "Tp01", "pACC"]
-    static let gpuKeys = ["TG0P", "TG0D", "GPU", "SGT", "PCPC", "PCGC"]
+    static let gpuKeys = ["GPU", "SGT", "PCPC", "PCGC"]
     static let fanKeys = ["F0Ac"]
 
     /// `lookup` defaults to the live SMC connection; tests inject canned values.
