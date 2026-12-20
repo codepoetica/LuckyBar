@@ -5,5 +5,8 @@
 // for the swiftc -import-objc-header twin used by local builds).
 #include <libproc.h>
 #include <sys/resource.h>
+// Exported by IOBluetooth but omitted from its public headers.
+int IOBluetoothPreferenceGetControllerPowerState(void);
+void IOBluetoothPreferenceSetControllerPowerState(int state);
 
 #endif

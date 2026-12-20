@@ -8,9 +8,10 @@
     <key>CFBundleIdentifier</key><string>com.codepoetica.luckybar</string>
     <key>CFBundleName</key><string>LuckyBar</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.3.1</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
+    <key>CFBundleVersion</key><string>7</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Bluetooth devices appear here so you can connect or disconnect them. Your device data is not collected.</string>
     <key>NSLocationUsageDescription</key><string>macOS requires this to show Wi-Fi network names. Your location is not read or stored.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>macOS requires this to show Wi-Fi network names. Your location is not read or stored.</string>
     <key>LSUIElement</key><true/>

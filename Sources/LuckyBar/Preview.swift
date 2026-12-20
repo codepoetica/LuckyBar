@@ -96,7 +96,29 @@ sample(0.8, .off, 0)]
              to: folder.appendingPathComponent("island.png"))
         speed.stop()
         let switcher = WiFiSwitcher()
-        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
+        let statusbar = StatusbarManager()
+        let panelFeatureKeys = ["showBluetooth", "showNowPlaying", "showBrightness", "showFocus", "showStatusbarManager"]
+        let previousPanelFeatures = panelFeatureKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        panelFeatureKeys.forEach { UserDefaults.standard.set(true, forKey: $0) }
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher, statusbarManager: statusbar), to: folder.appendingPathComponent("panel.png"))
+        for (key, value) in previousPanelFeatures {
+            if let value { UserDefaults.standard.set(value, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        let previewMedia = MediaNowPlaying()
+        let previewBluetooth = BluetoothManager()
+        let previewBrightness = BrightnessController()
+        let previewFocus = FocusController()
+        save(VStack(alignment: .leading, spacing: 14) {
+            NowPlayingRow(media: previewMedia)
+            BluetoothSection(manager: previewBluetooth)
+            if previewBrightness.supported { BrightnessRow(brightness: previewBrightness) }
+            FocusRow(focus: previewFocus)
+            Divider()
+            StatusbarSectionView(manager: statusbar)
+        }
+        .padding(16).frame(width: 310).typesetForAppLanguage(),
+             to: folder.appendingPathComponent("features.png"), settle: 20.0)
         // Re-selecting the current output proves the call works without changing the sound.
         print("outputs", monitor.snapshot.outputs.map { "\($0.name) [\($0.symbol)]" },
               "reselect current:", AudioVolume().select(monitor.snapshot.currentOutput))
@@ -104,7 +126,7 @@ sample(0.8, .off, 0)]
         UserDefaults.standard.set(true, forKey: "expandOutputs")
         let wasPowerExpanded = UserDefaults.standard.bool(forKey: "expandPower")
         UserDefaults.standard.set(true, forKey: "expandPower")
-        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher, statusbarManager: statusbar), to: folder.appendingPathComponent("sound.png"))
         UserDefaults.standard.set(wasExpanded, forKey: "expandOutputs")
         UserDefaults.standard.set(wasPowerExpanded, forKey: "expandPower")
         switcher.isExpanded = true
@@ -113,7 +135,7 @@ sample(0.8, .off, 0)]
             WiFiNetwork(ssid: "Cafe", rssi: -70, isSaved: false, isOpen: true, isEnterprise: false),
             WiFiNetwork(ssid: "Neighbor", rssi: -82, isSaved: false, isOpen: false, isEnterprise: false)]
         switcher.passwordPrompt = "Neighbor"
-        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("wifi.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher, statusbarManager: statusbar), to: folder.appendingPathComponent("wifi.png"))
     }
 
     /// Renders the bars' real layers, as the menu bar shows them, at 4x.
@@ -151,13 +173,13 @@ sample(0.8, .off, 0)]
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
     }
 
-    private static func save<V: View>(_ view: V, to url: URL) {
+    private static func save<V: View>(_ view: V, to url: URL, settle: TimeInterval = 0.3) {
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(settle))
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)

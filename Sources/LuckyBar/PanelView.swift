@@ -6,12 +6,22 @@ struct PanelView: View {
     @ObservedObject var speed: NetworkSpeed
     let switcher: WiFiSwitcher
     @ObservedObject var checker = UpdateChecker()
+    @ObservedObject var statusbarManager: StatusbarManager
 
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
     @AppStorage("showCPU") private var showCPU = true
     @AppStorage("showNetwork") private var showNetwork = true
     @AppStorage("showStatus") private var showStatus = true
+    @AppStorage("showBluetooth") private var showBluetooth = true
+    @AppStorage("showNowPlaying") private var showNowPlaying = true
+    @AppStorage("showBrightness") private var showBrightness = true
+    @AppStorage("showFocus") private var showFocus = true
+    @AppStorage("showStatusbarManager") private var showStatusbarManager = false
+    @StateObject private var bluetoothManager = BluetoothManager()
+    @StateObject private var media = MediaNowPlaying()
+    @StateObject private var brightness = BrightnessController()
+    @StateObject private var focus = FocusController()
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
@@ -24,8 +34,9 @@ struct PanelView: View {
     private var s: Snapshot { monitor.snapshot }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if showMemory {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if showMemory {
                 UsageRow(icon: "memorychip", title: tr("Memory", "内存"), fraction: s.memory.fraction,
                          detail: usageText(s.memory, style: .memory))
             }
@@ -58,12 +69,21 @@ struct PanelView: View {
                 }
             }
             temperatureRow
-            if showNetwork {
-                networkRow
+            Group {
+                if showNetwork {
+                    networkRow
+                }
+                if showNowPlaying {
+                    NowPlayingRow(media: media)
+                }
             }
             if showStatus {
                 if showMemory || showStorage || showCPU { Divider() }
                 statusRows
+            }
+            if showStatusbarManager {
+                Divider()
+                StatusbarSectionView(manager: statusbarManager)
             }
             if let version = checker.newerVersion {
                 Button {
@@ -78,9 +98,11 @@ struct PanelView: View {
             }
             Divider()
             footer
+            }
+            .padding(16)
         }
-        .padding(16)
         .frame(width: 310)
+        .frame(maxHeight: 580)
         .typesetForAppLanguage()
         .id(language) // rebuilds every text as soon as the language changes
     }
@@ -129,6 +151,7 @@ struct PanelView: View {
 
     @ViewBuilder private var statusRows: some View {
         WiFiSection(switcher: switcher, state: s.wifi, currentSSID: s.ssid, refresh: monitor.refresh)
+        if showBluetooth { BluetoothSection(manager: bluetoothManager) }
         if let battery = s.battery { batterySection(battery) }
         HStack(spacing: 10) {
             Button(action: monitor.toggleMute) {
@@ -153,6 +176,12 @@ struct PanelView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(tr("Choose sound output", "选择声音输出"))
+        }
+        if showBrightness, brightness.supported {
+            BrightnessRow(brightness: brightness)
+        }
+        if showFocus {
+            FocusRow(focus: focus)
         }
         micRow
         if expandOutputs {
@@ -362,6 +391,11 @@ private struct CustomizeMenu: View {
     @AppStorage("desktopRingMode") private var desktopRingMode = DesktopRingMode.disk
     @AppStorage("menuBarSpeed") private var menuBarSpeed = false
     @AppStorage("refreshInterval") private var refreshInterval = 2.0
+    @AppStorage("showBluetooth") private var showBluetooth = true
+    @AppStorage("showNowPlaying") private var showNowPlaying = true
+    @AppStorage("showBrightness") private var showBrightness = true
+    @AppStorage("showFocus") private var showFocus = true
+    @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -404,11 +438,18 @@ private struct CustomizeMenu: View {
                 }
                 Button(tr("Check for Updates…", "检查更新…")) { checker.checkNow() }
             }
+            Group {
+                Toggle(tr("Bluetooth", "蓝牙"), isOn: $showBluetooth)
+                Toggle(tr("Now Playing", "正在播放"), isOn: $showNowPlaying)
+                Toggle(tr("Brightness", "亮度"), isOn: $showBrightness)
+                Toggle(tr("Focus", "专注"), isOn: $showFocus)
+                Toggle(tr("Status Bar Manager", "状态栏管理"), isOn: $showStatusbarManager)
+                Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
+            }
             Divider()
             Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(
                 get: { Self.openAtLoginEnabled }, set: setOpenAtLogin))
             Divider()
-            Text(verbatim: "LuckyBar \(CustomizeMenu.version)")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
