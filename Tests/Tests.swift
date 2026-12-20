@@ -267,6 +267,28 @@ func testBrightnessRoundtrip() {
     }
 }
 
+func testFocusUnknownState() {
+    let c = FocusController(axTrustedStub: false)
+    expectTrue("untrusted → state unknown", c.knownState == nil)
+    expectTrue("toggle without AX does not throw", { c.toggle(); return true }())
+}
+
+func testFocusMatchingAndReadback() {
+    expectTrue("focus identifier matches",
+               FocusController.isFocusTile(identifier: "controlcenter-focus-modes", title: nil, description: nil, role: "AXCheckBox"))
+    expectTrue("Chinese focus button matches",
+               FocusController.isFocusTile(identifier: nil, title: "专注", description: nil, role: "AXButton"))
+    expectTrue("English focus checkbox matches",
+               FocusController.isFocusTile(identifier: nil, title: nil, description: "Focus", role: "AXCheckBox"))
+    expectTrue("static text is not pressable focus tile",
+               !FocusController.isFocusTile(identifier: nil, title: "专注", description: nil, role: "AXStaticText"))
+    expectEqual("toggle returns corrected state",
+                FocusController.stateAfterToggle(trusted: true, operation: { false }), false)
+    var called = false
+    let untrusted = FocusController.stateAfterToggle(trusted: false, operation: { called = true; return true })
+    expectTrue("untrusted toggle skipped", untrusted == nil && !called)
+}
+
 func testStatusbarMenuBarAttributeShape() {
     let element = AXUIElementCreateApplication(getpid())
     expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)

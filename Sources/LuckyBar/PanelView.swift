@@ -15,11 +15,13 @@ struct PanelView: View {
     @AppStorage("showBluetooth") private var showBluetooth = true
     @AppStorage("showNowPlaying") private var showNowPlaying = true
     @AppStorage("showBrightness") private var showBrightness = true
+    @AppStorage("showFocus") private var showFocus = true
     @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @StateObject private var statusbarManager = StatusbarManager()
     @StateObject private var bluetoothManager = BluetoothManager()
     @StateObject private var media = MediaNowPlaying()
     @StateObject private var brightness = BrightnessController()
+    @StateObject private var focus = FocusController()
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
@@ -177,6 +179,9 @@ struct PanelView: View {
         }
         if showBrightness, brightness.supported {
             BrightnessRow(brightness: brightness)
+        }
+        if showFocus {
+            FocusRow(focus: focus)
         }
         micRow
         if expandOutputs {

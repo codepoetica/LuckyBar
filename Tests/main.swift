@@ -49,6 +49,8 @@ testMediaRemoteSymbolsResolve()
 testMediaCommandsAndTrackFormatting()
 testBrightnessUnsupported()
 testBrightnessRoundtrip()
+testFocusUnknownState()
+testFocusMatchingAndReadback()
 // Later tasks append their testXxx() calls here.
 
 exit(failures == 0 ? 0 : 1)
