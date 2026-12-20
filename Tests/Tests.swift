@@ -464,6 +464,23 @@ func testReplayCancelledByRestoreDuringScan() {
     expectTrue("restore clears only successful record", manager.parkedRecords.isEmpty)
 }
 
+func testStatusWindowParsingAndMatching() {
+    let raw: [[String: Any]] = [
+        [kCGWindowNumber as String: 11, kCGWindowOwnerPID as String: 101,
+         kCGWindowLayer as String: kCGStatusWindowLevel,
+         kCGWindowBounds as String: ["X": 100.0, "Y": 0.0, "Width": 24.0, "Height": 24.0]],
+        [kCGWindowNumber as String: 12, kCGWindowOwnerPID as String: 101,
+         kCGWindowLayer as String: kCGStatusWindowLevel,
+         kCGWindowBounds as String: ["X": 200.0, "Y": 0.0, "Width": 24.0, "Height": 24.0]],
+    ]
+    let items = StatusWindowStore.parse(raw, selfPID: 999, bundleID: { _ in "com.tencent.xinWeChat" })
+    expectEqual("two real status windows", items.count, 2)
+    expectEqual("occurrences ordered by x", items.map(\.key.occurrence), [0, 1])
+    expectTrue("unique key matches", StatusWindowStore.match(items[0].key, in: items) == items[0])
+    let duplicates = [items[0], items[0]]
+    expectTrue("ambiguous match skipped", StatusWindowStore.match(items[0].key, in: duplicates) == nil)
+}
+
 func testStatusbarMenuBarAttributeShape() {
     let element = AXUIElementCreateApplication(getpid())
     expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)
