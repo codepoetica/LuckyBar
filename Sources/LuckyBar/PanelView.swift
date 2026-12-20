@@ -12,6 +12,8 @@ struct PanelView: View {
     @AppStorage("showCPU") private var showCPU = true
     @AppStorage("showNetwork") private var showNetwork = true
     @AppStorage("showStatus") private var showStatus = true
+    @AppStorage("showStatusbarManager") private var showStatusbarManager = false
+    @StateObject private var statusbarManager = StatusbarManager()
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
@@ -24,8 +26,9 @@ struct PanelView: View {
     private var s: Snapshot { monitor.snapshot }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if showMemory {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if showMemory {
                 UsageRow(icon: "memorychip", title: tr("Memory", "内存"), fraction: s.memory.fraction,
                          detail: usageText(s.memory, style: .memory))
             }
@@ -65,6 +68,10 @@ struct PanelView: View {
                 if showMemory || showStorage || showCPU { Divider() }
                 statusRows
             }
+            if showStatusbarManager {
+                Divider()
+                StatusbarSectionView(manager: statusbarManager)
+            }
             if let version = checker.newerVersion {
                 Button {
                     if let url = URL(string: "https://github.com/codepoetica/LuckyBar/releases") {
@@ -78,9 +85,11 @@ struct PanelView: View {
             }
             Divider()
             footer
+            }
+            .padding(16)
         }
-        .padding(16)
         .frame(width: 310)
+        .frame(maxHeight: 580)
         .typesetForAppLanguage()
         .id(language) // rebuilds every text as soon as the language changes
     }
@@ -362,6 +371,7 @@ private struct CustomizeMenu: View {
     @AppStorage("desktopRingMode") private var desktopRingMode = DesktopRingMode.disk
     @AppStorage("menuBarSpeed") private var menuBarSpeed = false
     @AppStorage("refreshInterval") private var refreshInterval = 2.0
+    @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @AppStorage(AppLanguage.key) private var language = AppLanguage.system
 
     var body: some View {
@@ -403,6 +413,7 @@ private struct CustomizeMenu: View {
                     Text(verbatim: "简体中文").tag(AppLanguage.chinese)
                 }
                 Button(tr("Check for Updates…", "检查更新…")) { checker.checkNow() }
+                Toggle(tr("Status Bar Manager", "状态栏管理"), isOn: $showStatusbarManager)
             }
             Divider()
             Toggle(tr("Open at Login", "登录时打开"), isOn: Binding(

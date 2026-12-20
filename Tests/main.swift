@@ -35,6 +35,11 @@ testSpeedBandWidth()
 testIntervalObserver()
 testSMCPlausibilityClamp()
 testUpdateCheckThrottle()
+testStatusbarGuideState()
+testParkedItemsMatch()
+testParkedItemsPersistence()
+testParkedItemsReapply()
+testStatusbarExcludesSelf()
 // Later tasks append their testXxx() calls here.
 
 exit(failures == 0 ? 0 : 1)

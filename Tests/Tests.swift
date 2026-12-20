@@ -132,3 +132,57 @@ func testUpdateCheckThrottle() {
     expectTrue("checked 1h ago → skip", !UpdateChecker.shouldCheck(last: now.timeIntervalSince1970 - 3600, now: now))
     expectTrue("checked 8d ago → check", UpdateChecker.shouldCheck(last: now.timeIntervalSince1970 - 8 * 24 * 3600, now: now))
 }
+
+func testStatusbarGuideState() {
+    expectEqual("trusted → none", StatusbarSection.guideState(trusted: true), StatusbarSection.GuideState.none)
+    expectEqual("untrusted → guide", StatusbarSection.guideState(trusted: false), StatusbarSection.GuideState.guide)
+}
+
+func testParkedItemsMatch() {
+    let p1 = ParkedRecord(ownerBundleID: "a", title: "A", position: CGPoint(x: 100, y: 0), parkedAt: Date())
+    let p2 = ParkedRecord(ownerBundleID: "b", title: "A", position: CGPoint(x: 200, y: 0), parkedAt: Date())
+    let item = StatusbarItem(ownerBundleID: "b", ownerName: "B", title: "A",
+                             position: CGPoint(x: 200, y: 0), isOnScreen: true, isSystem: false)
+    expectEqual("title ambiguous → position wins",
+                ParkedItems.match(parked: [p1, p2], item: item)?.position, CGPoint(x: 200, y: 0))
+    let unique = StatusbarItem(ownerBundleID: "c", ownerName: "C", title: "B",
+                               position: .zero, isOnScreen: true, isSystem: false)
+    expectTrue("no record → nil", ParkedItems.match(parked: [p1], item: unique) == nil)
+    let offscreen = StatusbarItem(ownerBundleID: "b", ownerName: "B", title: "A",
+                                  position: CGPoint(x: -20000, y: -20000), isOnScreen: false, isSystem: false)
+    expectTrue("already parked → nil (nothing to re-park)", ParkedItems.match(parked: [p2], item: offscreen) == nil)
+}
+
+func testParkedItemsPersistence() {
+    let suite = UserDefaults(suiteName: "test-parked")!
+    suite.removePersistentDomain(forName: "test-parked")
+    let records = [ParkedRecord(ownerBundleID: "a", title: "A", position: CGPoint(x: 1, y: 2),
+                                parkedAt: Date(timeIntervalSince1970: 100))]
+    ParkedItems.save(records, defaults: suite)
+    expectEqual("roundtrip", ParkedItems.load(defaults: suite), records)
+}
+
+func testParkedItemsReapply() {
+    let record = ParkedRecord(ownerBundleID: "a", title: "A", position: CGPoint(x: 1, y: 2), parkedAt: Date())
+    let hit = StatusbarItem(ownerBundleID: "a", ownerName: "A", title: "A",
+                            position: CGPoint(x: 500, y: 0), isOnScreen: true, isSystem: false)
+    let miss = StatusbarItem(ownerBundleID: "z", ownerName: "Z", title: "Z",
+                             position: CGPoint(x: 500, y: 0), isOnScreen: true, isSystem: false)
+    var parked: [String] = []
+    let count = ParkedItems.reapply(items: [hit, miss], records: [record],
+                                    park: { item in parked.append(item.title); return true })
+    expectEqual("reapply parks only matches", count, 1)
+    expectEqual("reapply parked the hit", parked, ["A"])
+}
+
+func testStatusbarExcludesSelf() {
+    let items = [
+        StatusbarItem(ownerBundleID: "com.codepoetica.luckybar", ownerName: "LuckyBar", title: "LuckyBar",
+                      position: .zero, isOnScreen: true, isSystem: false),
+        StatusbarItem(ownerBundleID: "com.apple.controlcenter", ownerName: "ControlCenter", title: "Wi‑Fi",
+                      position: .zero, isOnScreen: true, isSystem: true),
+    ]
+    let visible = ParkedItems.visible(items, excluding: "com.codepoetica.luckybar")
+    expectEqual("self excluded", visible.count, 1)
+    expectEqual("apple item flagged system", visible[0].isSystem, true)
+}
