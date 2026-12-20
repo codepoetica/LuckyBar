@@ -184,6 +184,50 @@ func testParkedItemsReapply() {
     expectEqual("reapply parked the hit", parked, ["A"])
 }
 
+func testBluetoothSectionStates() {
+    expectEqual("unauthorized → guide", BluetoothSection.stateFor(authorized: false, devices: []), .guide)
+    expectEqual("authorized empty → empty", BluetoothSection.stateFor(authorized: true, devices: []), .empty)
+    expectEqual("authorized with devices → ready",
+                BluetoothSection.stateFor(authorized: true, devices: [BTDevice(name: "x", connected: false, batteryPercent: nil, device: nil)]),
+                .ready)
+}
+
+func testBluetoothManagerScanAndPower() {
+    let denied = BluetoothManager(authorization: { .denied })
+    denied.scan()
+    expectTrue("denied authorization → denied state", {
+        if case .denied = denied.state { return true }
+        return false
+    }())
+
+    let device = BTDevice(name: "Headphones", connected: true, batteryPercent: 80, device: nil)
+    var power = true
+    let manager = BluetoothManager(authorization: { .allowedAlways }, loadDevices: { [device] },
+                                   readPower: { power }, writePower: { power = $0 },
+                                   connect: { _ in }, disconnect: { _ in })
+    manager.scan()
+    expectTrue("authorized devices → ready state", {
+        if case .ready(let devices) = manager.state { return devices == [device] }
+        return false
+    }())
+    expectTrue("power state read", manager.poweredOn)
+    manager.setBluetoothPower(false)
+    expectTrue("power off delegated", !power)
+}
+
+func testBluetoothManagerToggleConnect() {
+    var connected: [String] = []
+    var disconnected: [String] = []
+    let manager = BluetoothManager(authorization: { .allowedAlways }, loadDevices: { [] },
+                                   readPower: { true }, writePower: { _ in },
+                                   connect: { connected.append($0.name) },
+                                   disconnect: { disconnected.append($0.name) })
+    manager.toggleConnect(BTDevice(name: "offline", connected: false, batteryPercent: nil, device: nil))
+    manager.toggleConnect(BTDevice(name: "online", connected: true, batteryPercent: nil, device: nil))
+    expectEqual("offline device connects", connected, ["offline"])
+    expectEqual("online device disconnects", disconnected, ["online"])
+}
+
 func testStatusbarMenuBarAttributeShape() {
     let element = AXUIElementCreateApplication(getpid())
     expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)

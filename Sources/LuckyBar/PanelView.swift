@@ -12,8 +12,10 @@ struct PanelView: View {
     @AppStorage("showCPU") private var showCPU = true
     @AppStorage("showNetwork") private var showNetwork = true
     @AppStorage("showStatus") private var showStatus = true
+    @AppStorage("showBluetooth") private var showBluetooth = true
     @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @StateObject private var statusbarManager = StatusbarManager()
+    @StateObject private var bluetoothManager = BluetoothManager()
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
@@ -138,6 +140,7 @@ struct PanelView: View {
 
     @ViewBuilder private var statusRows: some View {
         WiFiSection(switcher: switcher, state: s.wifi, currentSSID: s.ssid, refresh: monitor.refresh)
+        if showBluetooth { BluetoothSection(manager: bluetoothManager) }
         if let battery = s.battery { batterySection(battery) }
         HStack(spacing: 10) {
             Button(action: monitor.toggleMute) {
