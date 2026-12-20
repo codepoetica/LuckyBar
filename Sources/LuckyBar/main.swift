@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Shared by the island and (when enabled) the menu bar speed text; one sampler.
     private let islandSpeed = NetworkSpeed()
     private let updateChecker = UpdateChecker()
+    private let statusbarAxEmitter = StatusbarAxEmitter()
     private var island: Island?
     private var statusItem: NSStatusItem!
     private var clickMonitor: Any?
@@ -48,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         meter.startLiveUpdates()
         updateSpeedSources()
         updateChecker.checkIfNeeded()
+        reapplyParkedItems()
         settingsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             // Deferred because this can arrive in the middle of a layout; see Island.
@@ -86,6 +88,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let cpu = Int((snapshot.cpu * 100).rounded()), memory = Int((snapshot.memory.fraction * 100).rounded())
         statusItem.button?.toolTip = tr("CPU \(cpu)% · Memory \(memory)%", "CPU \(cpu)% · 内存 \(memory)%")
         statusItem.button?.setAccessibilityLabel(tr("Battery, Wi-Fi and volume", "电池、Wi-Fi 和音量"))
+    }
+
+    /// G7 replay: items parked by the user are re-parked whenever they reappear
+    /// (app launch, panel open). Silent when no parked records exist.
+    private func reapplyParkedItems() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let records = ParkedItems.load(defaults: .standard)
+            guard !records.isEmpty else { return }
+            let items = self.statusbarAxEmitter.enumerate()
+            _ = ParkedItems.reapply(items: items, records: records) { item in
+                self.statusbarAxEmitter.park(item)
+            }
+        }
     }
 
     /// The speed sampler runs while the island is shown, the menu bar wants speed text,
@@ -166,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.contentViewController?.view.window?.makeKey()
             watchForOutsideClicks()
             updateSpeedSources()
+            reapplyParkedItems()
         }
     }
 
