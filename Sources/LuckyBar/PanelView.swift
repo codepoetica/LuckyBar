@@ -13,9 +13,11 @@ struct PanelView: View {
     @AppStorage("showNetwork") private var showNetwork = true
     @AppStorage("showStatus") private var showStatus = true
     @AppStorage("showBluetooth") private var showBluetooth = true
+    @AppStorage("showNowPlaying") private var showNowPlaying = true
     @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @StateObject private var statusbarManager = StatusbarManager()
     @StateObject private var bluetoothManager = BluetoothManager()
+    @StateObject private var media = MediaNowPlaying()
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
@@ -63,8 +65,13 @@ struct PanelView: View {
                 }
             }
             temperatureRow
-            if showNetwork {
-                networkRow
+            Group {
+                if showNetwork {
+                    networkRow
+                }
+                if showNowPlaying {
+                    NowPlayingRow(media: media)
+                }
             }
             if showStatus {
                 if showMemory || showStorage || showCPU { Divider() }

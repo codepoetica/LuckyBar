@@ -45,6 +45,8 @@ testStatusbarMenuBarAttributeShape()
 testBluetoothSectionStates()
 testBluetoothManagerScanAndPower()
 testBluetoothManagerToggleConnect()
+testMediaRemoteSymbolsResolve()
+testMediaCommandsAndTrackFormatting()
 // Later tasks append their testXxx() calls here.
 
 exit(failures == 0 ? 0 : 1)

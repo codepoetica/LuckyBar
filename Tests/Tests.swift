@@ -228,6 +228,27 @@ func testBluetoothManagerToggleConnect() {
     expectEqual("online device disconnects", disconnected, ["online"])
 }
 
+func testMediaRemoteSymbolsResolve() {
+    expectTrue("MediaRemote dlopen", MediaNowPlaying.frameworkLoaded)
+    expectTrue("GetNowPlayingInfo symbol", MediaNowPlaying.getNowPlayingInfoFn != nil)
+    expectTrue("SendCommand symbol", MediaNowPlaying.sendCommandFn != nil)
+}
+
+func testMediaCommandsAndTrackFormatting() {
+    expectEqual("toggle command", MediaNowPlaying.command(for: .togglePlayPause), 2)
+    expectEqual("next command", MediaNowPlaying.command(for: .nextTrack), 4)
+    expectEqual("previous command", MediaNowPlaying.command(for: .previousTrack), 5)
+    expectEqual("track with artist",
+                MediaNowPlaying.trackText(["kMRMediaRemoteNowPlayingInfoTitle": "Song",
+                                           "kMRMediaRemoteNowPlayingInfoArtist": "Artist"]),
+                "Song — Artist")
+    expectEqual("playback rate playing",
+                MediaNowPlaying.playingState(["kMRMediaRemoteNowPlayingInfoPlaybackRate": NSNumber(value: 1)]), true)
+    expectEqual("playback rate paused",
+                MediaNowPlaying.playingState(["kMRMediaRemoteNowPlayingInfoPlaybackRate": NSNumber(value: 0)]), false)
+    expectTrue("playback rate unknown", MediaNowPlaying.playingState([:]) == nil)
+}
+
 func testStatusbarMenuBarAttributeShape() {
     let element = AXUIElementCreateApplication(getpid())
     expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)
