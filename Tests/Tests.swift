@@ -18,6 +18,16 @@ func testDesktopRingFraction() {
     expectTrue("ring clamps cpu", StatusIcon.desktopRingFraction(.cpu, storage: nil, cpu: 1.7)! == 1.0)
 }
 
+func testSMCParamLayoutMatchesKernel() {
+    // Canonical SMCKeyData_t layout (osx-cpu-temp / smc-fuzzer, sizeof 80).
+    expectEqual("param size", SMCConnection.ParamLayout.size, 80)
+    expectEqual("keyInfo dataSize offset", SMCConnection.ParamLayout.dataSize, 28)
+    expectEqual("keyInfo dataType offset", SMCConnection.ParamLayout.dataType, 32)
+    expectEqual("data8 offset", SMCConnection.ParamLayout.data8, 42)
+    expectEqual("dataBytes offset", SMCConnection.ParamLayout.dataBytes, 48)
+    expectEqual("result offset", SMCConnection.ParamLayout.result, 40)
+}
+
 func testSMCDecode() {
     expectEqual("sp78 decode", SMCValue.decode(type: 0x7370_3738, bytes: [0x12, 0x34]), 4660.0 / 256.0)
     expectEqual("sp78 negative", SMCValue.decode(type: 0x7370_3738, bytes: [0xFF, 0x00]), -1.0)
