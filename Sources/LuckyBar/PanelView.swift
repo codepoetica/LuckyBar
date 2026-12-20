@@ -118,7 +118,7 @@ struct PanelView: View {
             Image(systemName: "thermometer").frame(width: 20)
             Text(tr("Temperature", "温度")).fontWeight(.medium)
             Spacer()
-            Text(temperatureText).monospacedDigit()
+            Text(temperatureText).font(.caption).monospacedDigit()
                 .foregroundColor(s.cpuTemp.map { $0 >= 85 } == true ? .red : .secondary)
         }
     }
