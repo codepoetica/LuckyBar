@@ -148,9 +148,17 @@ func testParkedItemsMatch() {
     let unique = StatusbarItem(ownerBundleID: "c", ownerName: "C", title: "B",
                                position: .zero, isOnScreen: true, isSystem: false)
     expectTrue("no record → nil", ParkedItems.match(parked: [p1], item: unique) == nil)
+}
+
+func testParkedItemsReapplySkipsOffscreen() {
+    let p2 = ParkedRecord(ownerBundleID: "b", title: "A", position: CGPoint(x: 200, y: 0), parkedAt: Date())
     let offscreen = StatusbarItem(ownerBundleID: "b", ownerName: "B", title: "A",
                                   position: CGPoint(x: -20000, y: -20000), isOnScreen: false, isSystem: false)
-    expectTrue("already parked → nil (nothing to re-park)", ParkedItems.match(parked: [p2], item: offscreen) == nil)
+    var parked: [String] = []
+    let count = ParkedItems.reapply(items: [offscreen], records: [p2],
+                                    park: { item in parked.append(item.title); return true })
+    expectEqual("off-screen item not re-parked", count, 0)
+    expectTrue("park never called for off-screen", parked.isEmpty)
 }
 
 func testParkedItemsPersistence() {
