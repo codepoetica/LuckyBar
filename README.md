@@ -48,6 +48,12 @@ You can also build it yourself, which avoids that warning.
 - **Wi-Fi:** click the row to list nearby networks and switch. macOS asks for Location permission to show network
   names. Passwords you choose to remember are kept in your login keychain ("LuckyBar Wi-Fi"); otherwise they are
   only passed to macOS.
+- **Bluetooth:** lists paired and recent devices, their connection state and available battery levels. Connect or
+  disconnect a device, or switch Bluetooth power (with confirmation before turning it off). Bluetooth permission is requested only when this section first appears.
+- **Now Playing:** shows the current track with play/pause, previous and next controls.
+- **Brightness and Focus:** adjust the built-in display on supported Intel Macs and read or toggle Focus through Control Center. Focus requires Accessibility permission.
+- **Status Bar Manager:** enable it in Customize to park system and third-party status items off screen, restore them
+  individually or all at once, and reapply your hidden items at launch, when the panel opens, and when apps launch or quit. This requires Accessibility permission; hidden items can always be recovered with Restore All or by restarting macOS.
 - **Volume:** the arrow lists sound outputs to switch between.
 - **Customize:** choose panel sections, language (same as system, English or Simplified Chinese) and Open at Login.
 

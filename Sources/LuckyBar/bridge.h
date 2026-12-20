@@ -7,5 +7,8 @@
 #include <sys/resource.h>
 // Legacy login-item APIs (SMCopyLoginItems) are C-only on the macOS 12 path.
 #include <CoreServices/CoreServices.h>
+// Exported by IOBluetooth but omitted from its public headers.
+int IOBluetoothPreferenceGetControllerPowerState(void);
+void IOBluetoothPreferenceSetControllerPowerState(int state);
 
 #endif
