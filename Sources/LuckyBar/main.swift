@@ -15,8 +15,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Shared by the island and (when enabled) the menu bar speed text; one sampler.
     private let islandSpeed = NetworkSpeed()
     private let updateChecker = UpdateChecker()
-    private let statusbarManager = StatusbarManager()
-    private var statusbarObservers: [NSObjectProtocol] = []
     private var island: Island?
     private var statusItem: NSStatusItem!
     private var clickMonitor: Any?
@@ -50,14 +48,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         meter.startLiveUpdates()
         updateSpeedSources()
         updateChecker.checkIfNeeded()
-        reapplyParkedItems()
-        let workspaceNotifications = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            let observer = workspaceNotifications.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.statusbarManager.requestReplay()
-            }
-            statusbarObservers.append(observer)
-        }
         settingsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             // Deferred because this can arrive in the middle of a layout; see Island.
@@ -96,12 +86,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let cpu = Int((snapshot.cpu * 100).rounded()), memory = Int((snapshot.memory.fraction * 100).rounded())
         statusItem.button?.toolTip = tr("CPU \(cpu)% · Memory \(memory)%", "CPU \(cpu)% · 内存 \(memory)%")
         statusItem.button?.setAccessibilityLabel(tr("Battery, Wi-Fi and volume", "电池、Wi-Fi 和音量"))
-    }
-
-    /// G7 replay: items parked by the user are re-parked whenever they reappear
-    /// (app launch, panel open). Silent when no parked records exist.
-    private func reapplyParkedItems() {
-        statusbarManager.requestReplay()
     }
 
     /// The speed sampler runs while the island is shown, the menu bar wants speed text,
@@ -173,8 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             monitor.refresh()
             // The panel only exists while it is open; otherwise it would keep redrawing unseen.
             let host = NSHostingController(rootView: PanelView(monitor: monitor, speed: islandSpeed,
-                                                               switcher: switcher, checker: updateChecker,
-                                                               statusbarManager: statusbarManager))
+                                                               switcher: switcher, checker: updateChecker))
             if #available(macOS 13, *) { host.sizingOptions = .preferredContentSize }
             popover.contentViewController = host
             if switcher.isExpanded { switcher.scan() }
@@ -183,7 +166,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.contentViewController?.view.window?.makeKey()
             watchForOutsideClicks()
             updateSpeedSources()
-            reapplyParkedItems()
         }
     }
 
@@ -210,10 +192,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentViewController = nil
         monitor.isPanelOpen = false
         updateSpeedSources()
-    }
-    func applicationWillTerminate(_ notification: Notification) {
-        let center = NSWorkspace.shared.notificationCenter
-        statusbarObservers.forEach(center.removeObserver)
     }
 }
 

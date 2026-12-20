@@ -118,10 +118,10 @@ private final class AXFocusDriver {
 
     private static func controlCenterAnchor(in app: AXUIElement) -> AXUIElement? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, StatusbarAxEmitter.menuBarAttribute as CFString, &value) == .success else {
+        guard AXUIElementCopyAttributeValue(app, AXTraversal.menuBarAttribute as CFString, &value) == .success else {
             return nil
         }
-        for bar in StatusbarAxEmitter.menuBars(from: value) {
+        for bar in AXTraversal.menuBars(from: value) {
             for child in children(of: bar) {
                 let title = string(child, kAXTitleAttribute)
                 let description = string(child, kAXDescriptionAttribute)
