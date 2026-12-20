@@ -6,6 +6,7 @@ struct PanelView: View {
     @ObservedObject var speed: NetworkSpeed
     let switcher: WiFiSwitcher
     @ObservedObject var checker = UpdateChecker()
+    @ObservedObject var statusbarManager: StatusbarManager
 
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showStorage") private var showStorage = true
@@ -17,7 +18,6 @@ struct PanelView: View {
     @AppStorage("showBrightness") private var showBrightness = true
     @AppStorage("showFocus") private var showFocus = true
     @AppStorage("showStatusbarManager") private var showStatusbarManager = false
-    @StateObject private var statusbarManager = StatusbarManager()
     @StateObject private var bluetoothManager = BluetoothManager()
     @StateObject private var media = MediaNowPlaying()
     @StateObject private var brightness = BrightnessController()

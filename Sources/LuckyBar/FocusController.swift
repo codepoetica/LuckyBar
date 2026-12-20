@@ -57,6 +57,15 @@ final class FocusController: ObservableObject {
         return labels.contains { $0.contains("focus") || $0.contains("专注") }
     }
 
+    static func isControlCenterAnchor(identifier: String?, title: String?, description: String?) -> Bool {
+        if identifier == "com.apple.menuextra.controlcenter" { return true }
+        let labels = [title, description].compactMap { $0 }
+        return labels.contains {
+            $0.contains("控制中心") || $0.localizedCaseInsensitiveContains("control center")
+                || $0.localizedCaseInsensitiveContains("control centre")
+        }
+    }
+
     private func publish(_ state: Bool?) {
         if Thread.isMainThread {
             knownState = state
@@ -114,9 +123,10 @@ private final class AXFocusDriver {
         }
         for bar in StatusbarAxEmitter.menuBars(from: value) {
             for child in children(of: bar) {
-                let label = string(child, kAXDescriptionAttribute) ?? string(child, kAXTitleAttribute)
-                if let label, label.contains("控制中心") || label.localizedCaseInsensitiveContains("control center")
-                    || label.localizedCaseInsensitiveContains("control centre") {
+                let title = string(child, kAXTitleAttribute)
+                let description = string(child, kAXDescriptionAttribute)
+                if FocusController.isControlCenterAnchor(identifier: string(child, "AXIdentifier"),
+                                                         title: title, description: description) {
                     return child
                 }
             }

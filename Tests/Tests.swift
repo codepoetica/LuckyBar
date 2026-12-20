@@ -1,6 +1,8 @@
 // Assertions for pure logic. Each testXxx() is called from TestMain.swift.
 import Foundation
 import ApplicationServices
+import AppKit
+import CoreBluetooth
 
 func testShortFormat() {
     expectEqual("shortFormat 43K", IslandView.shortFormat(43_000), "43K")
@@ -215,6 +217,26 @@ func testBluetoothManagerScanAndPower() {
     expectTrue("power off delegated", !power)
 }
 
+func testBluetoothPermissionBecomesReadyAfterActivation() {
+    var authorization: CBManagerAuthorization = .notDetermined
+    let center = NotificationCenter()
+    let device = BTDevice(name: "Headphones", connected: false, batteryPercent: nil, device: nil)
+    let manager = BluetoothManager(authorization: { authorization }, loadDevices: { [device] },
+                                   readPower: { true }, writePower: { _ in },
+                                   connect: { _ in }, disconnect: { _ in }, notificationCenter: center)
+    manager.scan()
+    expectTrue("undetermined authorization stays in permission state", {
+        if case .needsPermission = manager.state { return true }
+        return false
+    }())
+    authorization = .allowedAlways
+    center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+    expectTrue("activation rescans newly authorized devices", {
+        if case .ready(let devices) = manager.state { return devices == [device] }
+        return false
+    }())
+}
+
 func testBluetoothManagerToggleConnect() {
     var connected: [String] = []
     var disconnected: [String] = []
@@ -256,6 +278,14 @@ func testBrightnessUnsupported() {
     expectEqual("unsupported brightness is inert", none.level, 0)
 }
 
+func testBrightnessRejectsUnreadableService() {
+    let unreadable = BrightnessController(serviceProbe: { 1 }, read: { _ in nil })
+    expectTrue("service with failed brightness read → unsupported", !unreadable.supported)
+    let fallback = BrightnessController(servicesProbe: { [1, 2] }, read: { $0 == 2 ? 0.4 : nil })
+    expectTrue("later readable display service → supported", fallback.supported)
+    expectEqual("fallback display level read", fallback.level, 0.4)
+}
+
 func testBrightnessRoundtrip() {
     let real = BrightnessController()
     expectTrue("supported on this Mac", real.supported)
@@ -287,6 +317,14 @@ func testFocusMatchingAndReadback() {
     var called = false
     let untrusted = FocusController.stateAfterToggle(trusted: false, operation: { called = true; return true })
     expectTrue("untrusted toggle skipped", untrusted == nil && !called)
+    expectTrue("Control Center identifier is language independent",
+               FocusController.isControlCenterAnchor(identifier: "com.apple.menuextra.controlcenter",
+                                                     title: nil, description: "Centre de contrôle"))
+    expectTrue("Control Center localized fallback",
+               FocusController.isControlCenterAnchor(identifier: nil, title: nil, description: "Control Center"))
+    expectTrue("other status item is not Control Center anchor",
+               !FocusController.isControlCenterAnchor(identifier: "com.apple.menuextra.wifi",
+                                                      title: nil, description: "Wi‑Fi"))
 }
 
 func testStatusbarBulkOperationsUseStableSnapshot() {
@@ -337,6 +375,93 @@ func testCollapsePreservesClock() {
                              position: .zero, isOnScreen: true, isSystem: true)
     let candidates = ParkedItems.collapseCandidates([clock, wifi])
     expectEqual("collapse preserves clock", candidates.map(\.title), ["Wi‑Fi"])
+    let frenchClock = StatusbarItem(ownerBundleID: "com.apple.controlcenter", ownerName: "ControlCenter",
+                                    identifier: "com.apple.menuextra.clock", title: "Horloge",
+                                    position: .zero, isOnScreen: true, isSystem: true)
+    expectTrue("stable clock identifier is language independent",
+               ParkedItems.collapseCandidates([frenchClock]).isEmpty)
+}
+
+func testParkedItemsSameOwnerAmbiguity() {
+    let record = ParkedRecord(ownerBundleID: "a", title: "same", position: CGPoint(x: 100, y: 0), parkedAt: Date())
+    let first = StatusbarItem(ownerBundleID: "a", ownerName: "A", occurrence: 0, title: "same",
+                              position: CGPoint(x: 100, y: 0), isOnScreen: true, isSystem: false)
+    let second = StatusbarItem(ownerBundleID: "a", ownerName: "A", occurrence: 1, title: "same",
+                               position: CGPoint(x: 200, y: 0), isOnScreen: true, isSystem: false)
+    expectEqual("same-owner unique coordinate matches",
+                ParkedItems.match(parked: [record], item: first, live: [first, second]), record)
+    expectTrue("same-owner sibling is not matched",
+               ParkedItems.match(parked: [record], item: second, live: [first, second]) == nil)
+    let duplicate = StatusbarItem(ownerBundleID: "a", ownerName: "A", occurrence: 1, title: "same",
+                                  position: first.position, isOnScreen: true, isSystem: false)
+    expectTrue("duplicate live coordinates are ambiguous",
+               ParkedItems.match(parked: [record], item: first, live: [first, duplicate]) == nil)
+    let nearRecord = ParkedRecord(ownerBundleID: "a", title: "same", position: CGPoint(x: 110, y: 0), parkedAt: Date())
+    expectTrue("multiple position candidates are ambiguous",
+               ParkedItems.match(parked: [record, nearRecord], item: first, live: [first]) == nil)
+    var replays: [Int] = []
+    let count = ParkedItems.reapply(items: [first, second], records: [record], park: {
+        replays.append($0.occurrence)
+        return true
+    })
+    expectEqual("replay parks only unique sibling", count, 1)
+    expectEqual("replay selected first sibling", replays, [0])
+}
+
+func testRestoreFailuresKeepRecords() {
+    let suite = UserDefaults(suiteName: "test-restore-failures")!
+    suite.removePersistentDomain(forName: "test-restore-failures")
+    let record = ParkedRecord(ownerBundleID: "a", title: "A", position: .zero, parkedAt: Date())
+    ParkedItems.save([record], defaults: suite)
+    let item = StatusbarItem(ownerBundleID: "a", ownerName: "A", title: "A",
+                             position: ParkedItems.parkOrigin, isOnScreen: false, isSystem: false)
+    let manager = StatusbarManager(defaults: suite, enumerateItems: { [item] },
+                                   parkItem: { _ in true }, restoreItem: { _, _ in false })
+    manager.refresh()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    manager.restoreAll()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    expectEqual("failed bulk restore keeps record", manager.parkedRecords, [record])
+    expectTrue("failed bulk restore is visible", manager.errorMessage != nil)
+    manager.toggle(item)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    expectEqual("failed individual restore keeps record", manager.parkedRecords, [record])
+}
+
+func testReplayCancelledByRestoreDuringScan() {
+    let suite = UserDefaults(suiteName: "test-replay-cancel")!
+    suite.removePersistentDomain(forName: "test-replay-cancel")
+    let record = ParkedRecord(ownerBundleID: "a", title: "A", position: .zero, parkedAt: Date())
+    ParkedItems.save([record], defaults: suite)
+    let item = StatusbarItem(ownerBundleID: "a", ownerName: "A", title: "A",
+                             position: ParkedItems.parkOrigin, isOnScreen: false, isSystem: false)
+    let started = DispatchSemaphore(value: 0)
+    let resume = DispatchSemaphore(value: 0)
+    var firstScan = true
+    var parked: [String] = []
+    var restored: [String] = []
+    let manager = StatusbarManager(defaults: suite, enumerateItems: {
+        if firstScan {
+            firstScan = false
+            started.signal()
+            resume.wait()
+        }
+        return [item]
+    }, parkItem: {
+        parked.append($0.title)
+        return true
+    }, restoreItem: { _, item in
+        restored.append(item.title)
+        return true
+    })
+    manager.requestReplay()
+    _ = started.wait(timeout: .now() + 2)
+    manager.restoreAll()
+    resume.signal()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    expectTrue("restore cancels stale replay parking", parked.isEmpty)
+    expectEqual("queued restore still runs", restored, ["A"])
+    expectTrue("restore clears only successful record", manager.parkedRecords.isEmpty)
 }
 
 func testStatusbarMenuBarAttributeShape() {

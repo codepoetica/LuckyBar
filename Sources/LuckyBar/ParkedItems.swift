@@ -6,12 +6,14 @@ struct StatusbarItem: Equatable, Identifiable {
     var ownerBundleID: String
     var ownerName: String
     var pid: pid_t = 0
+    var occurrence: Int = 0
+    var identifier: String? = nil
     var title: String
     var position: CGPoint
     var isOnScreen: Bool
     var isSystem: Bool
 
-    var id: String { "\(ownerBundleID)|\(title)|\(Int(position.x))|\(Int(position.y))" }
+    var id: String { "\(ownerBundleID)|\(title)|\(occurrence)|\(Int(position.x))|\(Int(position.y))" }
 }
 
 /// A parked (hidden) status item, persisted so it can be restored and re-applied.
@@ -19,49 +21,106 @@ struct ParkedRecord: Equatable, Codable {
     var ownerBundleID: String
     var title: String
     var position: CGPoint
+    var parkedPosition: CGPoint
     var parkedAt: Date
+
+    init(ownerBundleID: String, title: String, position: CGPoint,
+         parkedPosition: CGPoint = ParkedItems.parkOrigin, parkedAt: Date) {
+        self.ownerBundleID = ownerBundleID
+        self.title = title
+        self.position = position
+        self.parkedPosition = parkedPosition
+        self.parkedAt = parkedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ownerBundleID, title, position, parkedPosition, parkedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        ownerBundleID = try values.decode(String.self, forKey: .ownerBundleID)
+        title = try values.decode(String.self, forKey: .title)
+        position = try values.decode(CGPoint.self, forKey: .position)
+        parkedPosition = try values.decodeIfPresent(CGPoint.self, forKey: .parkedPosition) ?? ParkedItems.parkOrigin
+        parkedAt = try values.decode(Date.self, forKey: .parkedAt)
+    }
 }
 
 enum ParkedItems {
-    /// Everything parked goes here, off every display; restore moves it back.
     static let parkOrigin = CGPoint(x: -20000, y: -20000)
     static let parkedThreshold: CGFloat = -10000
 
-    /// Title unique hit → position fallback → ambiguous skip (review Focus 3).
-    static func match(parked: [ParkedRecord], item: StatusbarItem) -> ParkedRecord? {
-        let sameOwner = parked.filter { $0.ownerBundleID == item.ownerBundleID }
-        let byTitle = sameOwner.filter { $0.title == item.title }
-        if byTitle.count == 1 { return byTitle[0] }
-        if byTitle.count > 1 {
-            let byPosition = byTitle.filter {
-                abs($0.position.x - item.position.x) < 40 && abs($0.position.y - item.position.y) < 40
-            }
-            return byPosition.first
-        }
-        return nil
+    static func parkPosition(for item: StatusbarItem) -> CGPoint {
+        CGPoint(x: parkOrigin.x, y: parkOrigin.y - CGFloat(item.occurrence) * 24)
     }
 
-    /// Third-party/系统 items with our own process filtered out (injectable for tests —
-    /// the test binary's Bundle.main is not the app bundle).
+    /// Backward-compatible single-item lookup. Real operations pass the full live set.
+    static func match(parked: [ParkedRecord], item: StatusbarItem) -> ParkedRecord? {
+        match(parked: parked, item: item, live: [item])
+    }
+
+    /// Matches only when this exact live item has one unambiguous record pairing.
+    static func match(parked: [ParkedRecord], item: StatusbarItem, live: [StatusbarItem]) -> ParkedRecord? {
+        let records = parked.filter { $0.ownerBundleID == item.ownerBundleID && $0.title == item.title }
+        let siblings = live.filter { $0.ownerBundleID == item.ownerBundleID && $0.title == item.title }
+        guard !records.isEmpty, !siblings.isEmpty else { return nil }
+        if records.count == 1 && siblings.count == 1 { return records[0] }
+
+        if item.isOnScreen {
+            let candidates = records.filter { close($0.position, item.position) }
+            guard candidates.count == 1, let record = candidates.first else { return nil }
+            let liveCandidates = siblings.filter { close($0.position, record.position) }
+            return liveCandidates.count == 1 && liveCandidates[0].id == item.id ? record : nil
+        } else {
+            let candidates = records.filter { close($0.parkedPosition, item.position) }
+            guard candidates.count == 1, let record = candidates.first else { return nil }
+            let liveCandidates = siblings.filter { close($0.position, record.parkedPosition) }
+            return liveCandidates.count == 1 && liveCandidates[0].id == item.id ? record : nil
+        }
+    }
+
+    static func ambiguousIDs(items: [StatusbarItem], records: [ParkedRecord]) -> Set<String> {
+        var result: Set<String> = []
+        let groups = Dictionary(grouping: items) { "\($0.ownerBundleID)|\($0.title)" }
+        for siblings in groups.values where siblings.count > 1 {
+            for item in siblings {
+                if item.isOnScreen {
+                    if siblings.filter({ close($0.position, item.position) }).count > 1 {
+                        result.insert(item.id)
+                    }
+                } else if match(parked: records, item: item, live: items) == nil {
+                    result.insert(item.id)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func close(_ lhs: CGPoint, _ rhs: CGPoint) -> Bool {
+        abs(lhs.x - rhs.x) < 40 && abs(lhs.y - rhs.y) < 40
+    }
+
     static func visible(_ items: [StatusbarItem],
                         excluding selfBundleID: String = Bundle.main.bundleIdentifier ?? "") -> [StatusbarItem] {
         items.filter { $0.ownerBundleID != selfBundleID }
     }
 
     static func collapseCandidates(_ items: [StatusbarItem]) -> [StatusbarItem] {
-        items.filter { item in
-            guard item.isOnScreen else { return false }
+        let ambiguous = ambiguousIDs(items: items, records: [])
+        return items.filter { item in
+            guard item.isOnScreen, !ambiguous.contains(item.id) else { return false }
             let isClock = item.ownerBundleID == "com.apple.controlcenter"
-                && (item.title == "时钟" || item.title.caseInsensitiveCompare("Clock") == .orderedSame)
+                && (item.identifier == "com.apple.menuextra.clock" || item.title == "时钟"
+                    || item.title.caseInsensitiveCompare("Clock") == .orderedSame)
             return !isClock
         }
     }
 
-    /// Re-park items matching parked records (G7 replay); returns count parked.
     static func reapply(items: [StatusbarItem], records: [ParkedRecord], park: (StatusbarItem) -> Bool) -> Int {
         var count = 0
         for item in items where item.isOnScreen {
-            if match(parked: records, item: item) != nil, park(item) { count += 1 }
+            if match(parked: records, item: item, live: items) != nil, park(item) { count += 1 }
         }
         return count
     }
@@ -79,11 +138,8 @@ enum ParkedItems {
     }
 }
 
-/// AX enumeration and park/restore of live status items.
-/// The spike (docs/notes/spike-2026-12-20-menubar-keys.md) proved enumeration and
-/// AXPosition writes on this machine; System Events' osascript path mirrors these calls.
+/// All instances are confined to StatusbarManager's serial operation queue.
 final class StatusbarAxEmitter {
-    /// Live AX elements from the last enumeration, keyed like StatusbarItem.id.
     private var live: [String: AXUIElement] = [:]
 
     var axTrusted: Bool {
@@ -103,6 +159,7 @@ final class StatusbarAxEmitter {
     func enumerate() -> [StatusbarItem] {
         guard axTrusted else { return [] }
         live = [:]
+        var occurrences: [String: Int] = [:]
         var items: [StatusbarItem] = []
         for app in NSWorkspace.shared.runningApplications {
             guard let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier else { continue }
@@ -117,9 +174,14 @@ final class StatusbarAxEmitter {
                     guard let position = Self.point(entry, kAXPositionAttribute) else { continue }
                     let title = Self.string(entry, kAXDescriptionAttribute)
                         ?? Self.string(entry, kAXTitleAttribute) ?? ""
+                    let occurrenceKey = "\(bundleID)|\(title)"
+                    let occurrence = occurrences[occurrenceKey, default: 0]
+                    occurrences[occurrenceKey] = occurrence + 1
                     let item = StatusbarItem(ownerBundleID: bundleID,
                                              ownerName: app.localizedName ?? bundleID,
                                              pid: app.processIdentifier,
+                                             occurrence: occurrence,
+                                             identifier: Self.string(entry, "AXIdentifier"),
                                              title: title,
                                              position: position,
                                              isOnScreen: position.x > ParkedItems.parkedThreshold
@@ -136,7 +198,7 @@ final class StatusbarAxEmitter {
     @discardableResult
     func park(_ item: StatusbarItem) -> Bool {
         guard let element = live[item.id] else { return false }
-        return setPosition(element, ParkedItems.parkOrigin)
+        return setPosition(element, ParkedItems.parkPosition(for: item))
     }
 
     @discardableResult

@@ -1,6 +1,10 @@
 import Combine
 import CoreBluetooth
 import IOBluetooth
+import AppKit
+#if canImport(CProcBridge)
+import CProcBridge // SwiftPM path; local swiftc builds use bridge.h
+#endif
 
 struct BTDevice: Identifiable, Equatable {
     var name: String
@@ -32,29 +36,51 @@ final class BluetoothManager: ObservableObject {
     private let writePower: (Bool) -> Void
     private let connect: (BTDevice) -> Void
     private let disconnect: (BTDevice) -> Void
+    private let notificationCenter: NotificationCenter
+    private var activationObserver: NSObjectProtocol?
+    private var hasScanned = false
 
     init(authorization: @escaping () -> CBManagerAuthorization = { CBManager.authorization },
          loadDevices: @escaping () -> [BTDevice] = BluetoothManager.enumerateDevices,
          readPower: @escaping () -> Bool = { IOBluetoothPreferenceGetControllerPowerState() != 0 },
          writePower: @escaping (Bool) -> Void = { IOBluetoothPreferenceSetControllerPowerState(Int32($0 ? 1 : 0)) },
          connect: @escaping (BTDevice) -> Void = { _ = $0.device?.openConnection() },
-         disconnect: @escaping (BTDevice) -> Void = { _ = $0.device?.closeConnection() }) {
+         disconnect: @escaping (BTDevice) -> Void = { _ = $0.device?.closeConnection() },
+         notificationCenter: NotificationCenter = .default) {
         self.authorization = authorization
         self.loadDevices = loadDevices
         self.readPower = readPower
         self.writePower = writePower
         self.connect = connect
         self.disconnect = disconnect
+        self.notificationCenter = notificationCenter
+        activationObserver = notificationCenter.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self, hasScanned else { return }
+                scan()
+            }
+    }
+
+    deinit {
+        if let activationObserver { notificationCenter.removeObserver(activationObserver) }
     }
 
     func scan() {
+        hasScanned = true
         guard Self.authorized(authorization()) else {
             state = .denied
             return
         }
         let devices = loadDevices()
         poweredOn = readPower()
-        state = Self.authorized(authorization()) ? .ready(devices) : .denied
+        switch authorization() {
+        case .notDetermined:
+            state = .needsPermission
+        case .denied, .restricted:
+            state = .denied
+        default:
+            state = .ready(devices)
+        }
     }
 
     func toggleConnect(_ device: BTDevice) {

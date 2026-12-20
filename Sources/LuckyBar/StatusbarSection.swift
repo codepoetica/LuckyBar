@@ -4,22 +4,27 @@ import SwiftUI
 enum StatusbarSection {
     enum GuideState: Equatable { case none, guide }
 
-    /// AX permission guidance state; G5/G6 rows reuse this.
     static func guideState(trusted: Bool) -> GuideState {
         trusted ? .none : .guide
     }
 }
 
-/// Drives the 状态栏管理 section: enumerates live items, parks/restores them,
-/// and persists parked records (G7 replay lives in ParkedItems.reapply).
+/// Serializes every emitter access and every persisted-state mutation.
 final class StatusbarManager: ObservableObject {
     @Published private(set) var items: [StatusbarItem] = []
     @Published private(set) var parkedRecords: [ParkedRecord] = []
+    @Published private(set) var ambiguousIDs: Set<String> = []
+    @Published private(set) var errorMessage: String?
+
     let ax: StatusbarAxEmitter
     private let defaults: UserDefaults
     private let enumerateItems: () -> [StatusbarItem]
     private let parkItem: (StatusbarItem) -> Bool
     private let restoreItem: (ParkedRecord, StatusbarItem) -> Bool
+    private let queue = DispatchQueue(label: "com.codepoetica.luckybar.statusbar", qos: .userInitiated)
+    private var queueItems: [StatusbarItem] = []
+    private var queueRecords: [ParkedRecord]
+    private var replayWork: DispatchWorkItem?
 
     var axTrusted: Bool { ax.axTrusted }
 
@@ -33,80 +38,163 @@ final class StatusbarManager: ObservableObject {
         self.enumerateItems = enumerateItems ?? { emitter.enumerate() }
         self.parkItem = parkItem ?? { emitter.park($0) }
         self.restoreItem = restoreItem ?? { emitter.restore(record: $0, for: $1) }
-        parkedRecords = ParkedItems.load(defaults: defaults)
+        let records = ParkedItems.load(defaults: defaults)
+        queueRecords = records
+        parkedRecords = records
     }
 
-    /// Enumerates off-main so a slow AX sweep never blocks the panel.
     func refresh() {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            let items = ParkedItems.visible(enumerateItems())
-            DispatchQueue.main.async { self.items = items }
-        }
+        queue.async { [weak self] in self?.scanOnQueue() }
     }
 
     func toggle(_ item: StatusbarItem) {
-        if item.isOnScreen {
-            guard parkItem(item) else { return }
-            var records = parkedRecords
-            records.append(ParkedRecord(ownerBundleID: item.ownerBundleID, title: item.title,
-                                        position: item.position, parkedAt: Date()))
-            parkedRecords = records
-            ParkedItems.save(records, defaults: defaults)
-        } else {
-            guard let record = ParkedItems.match(parked: parkedRecords, item: item) else { return }
-            _ = restoreItem(record, item)
-            parkedRecords = parkedRecords.filter { $0 != record }
-            ParkedItems.save(parkedRecords, defaults: defaults)
+        cancelReplay()
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard let current = queueItems.first(where: { $0.id == item.id }) else {
+                refresh()
+                return
+            }
+            let ambiguous = ParkedItems.ambiguousIDs(items: queueItems, records: queueRecords)
+            guard !ambiguous.contains(current.id) else {
+                publishError(tr("This item cannot be identified uniquely.", "无法唯一定位此图标。"))
+                return
+            }
+            if current.isOnScreen {
+                guard parkItem(current) else {
+                    publishError(tr("Could not hide this item.", "无法隐藏此图标。"))
+                    return
+                }
+                let record = ParkedItems.match(parked: queueRecords, item: current, live: queueItems)
+                    ?? ParkedRecord(ownerBundleID: current.ownerBundleID, title: current.title,
+                                    position: current.position, parkedPosition: ParkedItems.parkPosition(for: current),
+                                    parkedAt: Date())
+                var records = queueRecords
+                if !records.contains(record) { records.append(record) }
+                persist(records)
+            } else {
+                guard let record = ParkedItems.match(parked: queueRecords, item: current, live: queueItems) else {
+                    publishError(tr("This item cannot be identified uniquely.", "无法唯一定位此图标。"))
+                    return
+                }
+                guard restoreItem(record, current) else {
+                    publishError(tr("Could not restore this item; its recovery record was kept.", "无法恢复此图标，恢复记录已保留。"))
+                    return
+                }
+                persist(queueRecords.filter { $0 != record })
+            }
+            scanOnQueue()
         }
-        refresh()
     }
 
     func collapseAll() {
-        let current = items
-        guard !current.isEmpty else {
-            refresh()
-            return
+        cancelReplay()
+        queue.async { [weak self] in
+            guard let self else { return }
+            if queueItems.isEmpty { scanOnQueue() }
+            var records = queueRecords
+            for item in ParkedItems.collapseCandidates(queueItems) {
+                guard parkItem(item) else { continue }
+                let record = ParkedItems.match(parked: records, item: item, live: queueItems)
+                    ?? ParkedRecord(ownerBundleID: item.ownerBundleID, title: item.title,
+                                    position: item.position, parkedPosition: ParkedItems.parkPosition(for: item),
+                                    parkedAt: Date())
+                if !records.contains(record) { records.append(record) }
+            }
+            persist(records)
+            scanOnQueue()
         }
-        collapse(items: current)
-    }
-
-    private func collapse(items: [StatusbarItem]) {
-        var records = parkedRecords
-        for item in ParkedItems.collapseCandidates(items) {
-            guard parkItem(item) else { continue }
-            let record = ParkedRecord(ownerBundleID: item.ownerBundleID, title: item.title,
-                                      position: item.position, parkedAt: Date())
-            if !records.contains(record) { records.append(record) }
-        }
-        parkedRecords = records
-        ParkedItems.save(records, defaults: defaults)
-        refresh()
     }
 
     func restoreAll() {
-        let current = items
-        let records = parkedRecords
-        guard !current.isEmpty else {
-            refresh()
-            return
+        cancelReplay()
+        queue.async { [weak self] in
+            guard let self else { return }
+            if queueItems.isEmpty { scanOnQueue() }
+            var remaining: [ParkedRecord] = []
+            var failed = false
+            for record in queueRecords {
+                let item = queueItems.first(where: {
+                    ParkedItems.match(parked: [record], item: $0, live: self.queueItems) == record
+                })
+                guard let item, restoreItem(record, item) else {
+                    remaining.append(record)
+                    failed = true
+                    continue
+                }
+            }
+            persist(remaining)
+            publishError(failed
+                ? tr("Some items could not be restored; their recovery records were kept.",
+                     "部分图标恢复失败，恢复记录已保留。")
+                : nil)
+            scanOnQueue()
         }
-        restore(items: current, records: records)
     }
 
-    private func restore(items: [StatusbarItem], records: [ParkedRecord]) {
-        for item in items where !item.isOnScreen {
-            if let record = ParkedItems.match(parked: records, item: item) {
-                _ = restoreItem(record, item)
+    /// Coalesced G7 replay. User mutations cancel this work and run after it on
+    /// the same queue, so a stale scan can never undo a later restore.
+    func requestReplay() {
+        cancelReplay()
+        var work: DispatchWorkItem!
+        work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let items = scanOnQueue()
+            guard !work.isCancelled else { return }
+            let records = ParkedItems.load(defaults: defaults)
+            queueRecords = records
+            publishRecords(records)
+            for item in items where item.isOnScreen {
+                guard !work.isCancelled else { return }
+                guard let record = ParkedItems.match(parked: records, item: item, live: items) else { continue }
+                let current = ParkedItems.load(defaults: defaults)
+                guard current.contains(record) else {
+                    queueRecords = current
+                    publishRecords(current)
+                    continue
+                }
+                _ = parkItem(item)
             }
         }
-        parkedRecords = []
-        ParkedItems.save([], defaults: defaults)
-        refresh()
+        replayWork = work
+        queue.async(execute: work)
+    }
+
+    private func cancelReplay() {
+        replayWork?.cancel()
+        replayWork = nil
+    }
+
+    /// Called only on queue.
+    @discardableResult
+    private func scanOnQueue() -> [StatusbarItem] {
+        let items = ParkedItems.visible(enumerateItems())
+        queueItems = items
+        let ambiguous = ParkedItems.ambiguousIDs(items: items, records: queueRecords)
+        DispatchQueue.main.async { [weak self] in
+            self?.items = items
+            self?.ambiguousIDs = ambiguous
+        }
+        return items
+    }
+
+    /// Called only on queue.
+    private func persist(_ records: [ParkedRecord]) {
+        queueRecords = records
+        ParkedItems.save(records, defaults: defaults)
+        publishRecords(records)
+        publishError(nil)
+    }
+
+    private func publishRecords(_ records: [ParkedRecord]) {
+        DispatchQueue.main.async { [weak self] in self?.parkedRecords = records }
+    }
+
+    private func publishError(_ message: String?) {
+        DispatchQueue.main.async { [weak self] in self?.errorMessage = message }
     }
 }
 
-/// 状态栏管理 section: one toggle per live status item, plus collapse/restore-all.
 struct StatusbarSectionView: View {
     @ObservedObject var manager: StatusbarManager
 
@@ -116,6 +204,10 @@ struct StatusbarSectionView: View {
                 guide
             } else {
                 controls
+                if let message = manager.errorMessage {
+                    Text(message).font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if manager.items.isEmpty {
                     Text(tr("Scanning…", "正在扫描…"))
                         .font(.caption).foregroundStyle(.secondary)
@@ -162,13 +254,18 @@ struct StatusbarSectionView: View {
                 .resizable().frame(width: 16, height: 16)
             Text(item.title.isEmpty ? item.ownerName : item.title)
                 .lineLimit(1).truncationMode(.middle)
-            Text(item.isSystem ? tr("System", "系统") : tr("3rd party", "第三方"))
-                .font(.caption2).foregroundStyle(.tertiary)
+            if manager.ambiguousIDs.contains(item.id) {
+                Text(tr("Ambiguous", "无法定位")).font(.caption2).foregroundStyle(.orange)
+            } else {
+                Text(item.isSystem ? tr("System", "系统") : tr("3rd party", "第三方"))
+                    .font(.caption2).foregroundStyle(.tertiary)
+            }
             Spacer()
             Toggle("", isOn: Binding(get: { item.isOnScreen },
                                      set: { _ in manager.toggle(item) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 .accessibilityLabel(item.title.isEmpty ? item.ownerName : item.title)
+                .disabled(manager.ambiguousIDs.contains(item.id))
         }
         .frame(height: 24)
     }

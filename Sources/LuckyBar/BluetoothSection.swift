@@ -28,8 +28,12 @@ struct BluetoothSection: View {
     @ViewBuilder private var content: some View {
         switch manager.state {
         case .needsPermission:
-            Text(tr("Preparing Bluetooth…", "正在准备蓝牙…"))
+            Text(tr("Bluetooth permission is needed to show and connect devices.",
+                    "需要蓝牙权限才能显示和连接设备。"))
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(tr("Allow Bluetooth…", "允许使用蓝牙…")) { manager.scan() }
+                .buttonStyle(.plain).font(.caption)
         case .denied:
             permissionGuide
         case .ready(let devices):

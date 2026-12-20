@@ -5,39 +5,66 @@ import SwiftUI
 final class BrightnessController: ObservableObject {
     @Published private var storedLevel: Double = 0
     private let service: io_service_t?
+    private let readLevel: (io_service_t) -> Double?
+    private let writeLevel: (Double, io_service_t) -> Bool
 
     var supported: Bool { service != nil }
 
     var level: Double {
         get {
             guard let service else { return 0 }
-            return Self.read(service) ?? storedLevel
+            return readLevel(service) ?? storedLevel
         }
         set {
-            guard let service, Self.write(newValue, to: service) else { return }
+            guard let service, writeLevel(newValue, service) else { return }
             storedLevel = newValue
         }
     }
 
-    init(serviceProbe: (() -> io_service_t?) = BrightnessController.defaultProbe) {
-        service = serviceProbe()
-        if let service, let value = Self.read(service) {
-            storedLevel = value
+    convenience init(serviceProbe: (() -> io_service_t?)? = nil,
+                     read: @escaping (io_service_t) -> Double? = BrightnessController.read,
+                     write: @escaping (Double, io_service_t) -> Bool = BrightnessController.write) {
+        if let serviceProbe {
+            self.init(servicesProbe: { serviceProbe().map { [$0] } ?? [] }, read: read, write: write)
+        } else {
+            self.init(servicesProbe: BrightnessController.defaultServices, read: read, write: write)
         }
+    }
+
+    init(servicesProbe: () -> [io_service_t],
+         read: @escaping (io_service_t) -> Double? = BrightnessController.read,
+         write: @escaping (Double, io_service_t) -> Bool = BrightnessController.write) {
+        readLevel = read
+        writeLevel = write
+        var selected: io_service_t?
+        var initialLevel = 0.0
+        for candidate in servicesProbe() {
+            if let value = read(candidate) {
+                selected = candidate
+                initialLevel = value
+                break
+            }
+            IOObjectRelease(candidate)
+        }
+        service = selected
+        storedLevel = initialLevel
     }
 
     deinit {
         if let service { IOObjectRelease(service) }
     }
 
-    private static func defaultProbe() -> io_service_t? {
+    private static func defaultServices() -> [io_service_t] {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IODisplayConnect"), &iterator) == KERN_SUCCESS else {
-            return nil
+            return []
         }
         defer { IOObjectRelease(iterator) }
-        let service = IOIteratorNext(iterator)
-        return service == 0 ? nil : service
+        var services: [io_service_t] = []
+        while let service = Optional(IOIteratorNext(iterator)), service != 0 {
+            services.append(service)
+        }
+        return services
     }
 
     private static func read(_ service: io_service_t) -> Double? {

@@ -96,10 +96,11 @@ sample(0.8, .off, 0)]
              to: folder.appendingPathComponent("island.png"))
         speed.stop()
         let switcher = WiFiSwitcher()
+        let statusbar = StatusbarManager()
         let panelFeatureKeys = ["showBluetooth", "showNowPlaying", "showBrightness", "showFocus", "showStatusbarManager"]
         let previousPanelFeatures = panelFeatureKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
         panelFeatureKeys.forEach { UserDefaults.standard.set(true, forKey: $0) }
-        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("panel.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher, statusbarManager: statusbar), to: folder.appendingPathComponent("panel.png"))
         for (key, value) in previousPanelFeatures {
             if let value { UserDefaults.standard.set(value, forKey: key) }
             else { UserDefaults.standard.removeObject(forKey: key) }
@@ -108,14 +109,13 @@ sample(0.8, .off, 0)]
         let previewBluetooth = BluetoothManager()
         let previewBrightness = BrightnessController()
         let previewFocus = FocusController()
-        let previewStatusbar = StatusbarManager()
         save(VStack(alignment: .leading, spacing: 14) {
             NowPlayingRow(media: previewMedia)
             BluetoothSection(manager: previewBluetooth)
             if previewBrightness.supported { BrightnessRow(brightness: previewBrightness) }
             FocusRow(focus: previewFocus)
             Divider()
-            StatusbarSectionView(manager: previewStatusbar)
+            StatusbarSectionView(manager: statusbar)
         }
         .padding(16).frame(width: 310).typesetForAppLanguage(),
              to: folder.appendingPathComponent("features.png"), settle: 20.0)
@@ -126,7 +126,7 @@ sample(0.8, .off, 0)]
         UserDefaults.standard.set(true, forKey: "expandOutputs")
         let wasPowerExpanded = UserDefaults.standard.bool(forKey: "expandPower")
         UserDefaults.standard.set(true, forKey: "expandPower")
-        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("sound.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher, statusbarManager: statusbar), to: folder.appendingPathComponent("sound.png"))
         UserDefaults.standard.set(wasExpanded, forKey: "expandOutputs")
         UserDefaults.standard.set(wasPowerExpanded, forKey: "expandPower")
         switcher.isExpanded = true
@@ -135,7 +135,7 @@ sample(0.8, .off, 0)]
             WiFiNetwork(ssid: "Cafe", rssi: -70, isSaved: false, isOpen: true, isEnterprise: false),
             WiFiNetwork(ssid: "Neighbor", rssi: -82, isSaved: false, isOpen: false, isEnterprise: false)]
         switcher.passwordPrompt = "Neighbor"
-        save(PanelView(monitor: monitor, speed: speed, switcher: switcher), to: folder.appendingPathComponent("wifi.png"))
+        save(PanelView(monitor: monitor, speed: speed, switcher: switcher, statusbarManager: statusbar), to: folder.appendingPathComponent("wifi.png"))
     }
 
     /// Renders the bars' real layers, as the menu bar shows them, at 4x.
