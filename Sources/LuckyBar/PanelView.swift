@@ -14,10 +14,12 @@ struct PanelView: View {
     @AppStorage("showStatus") private var showStatus = true
     @AppStorage("showBluetooth") private var showBluetooth = true
     @AppStorage("showNowPlaying") private var showNowPlaying = true
+    @AppStorage("showBrightness") private var showBrightness = true
     @AppStorage("showStatusbarManager") private var showStatusbarManager = false
     @StateObject private var statusbarManager = StatusbarManager()
     @StateObject private var bluetoothManager = BluetoothManager()
     @StateObject private var media = MediaNowPlaying()
+    @StateObject private var brightness = BrightnessController()
 
     @AppStorage(Island.positionKey) private var islandPosition = IslandPosition.sides
 
@@ -172,6 +174,9 @@ struct PanelView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(tr("Choose sound output", "选择声音输出"))
+        }
+        if showBrightness, brightness.supported {
+            BrightnessRow(brightness: brightness)
         }
         micRow
         if expandOutputs {

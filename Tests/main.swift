@@ -47,6 +47,8 @@ testBluetoothManagerScanAndPower()
 testBluetoothManagerToggleConnect()
 testMediaRemoteSymbolsResolve()
 testMediaCommandsAndTrackFormatting()
+testBrightnessUnsupported()
+testBrightnessRoundtrip()
 // Later tasks append their testXxx() calls here.
 
 exit(failures == 0 ? 0 : 1)

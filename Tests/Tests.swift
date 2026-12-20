@@ -249,6 +249,24 @@ func testMediaCommandsAndTrackFormatting() {
     expectTrue("playback rate unknown", MediaNowPlaying.playingState([:]) == nil)
 }
 
+func testBrightnessUnsupported() {
+    let none = BrightnessController(serviceProbe: { nil })
+    expectTrue("no display service → unsupported", !none.supported)
+    none.level = 0.5
+    expectEqual("unsupported brightness is inert", none.level, 0)
+}
+
+func testBrightnessRoundtrip() {
+    let real = BrightnessController()
+    expectTrue("supported on this Mac", real.supported)
+    if real.supported {
+        let original = real.level
+        real.level = 0.8
+        expectTrue("set then get roundtrip", abs(real.level - 0.8) < 0.05)
+        real.level = original
+    }
+}
+
 func testStatusbarMenuBarAttributeShape() {
     let element = AXUIElementCreateApplication(getpid())
     expectEqual("singular AXMenuBar accepted", StatusbarAxEmitter.menuBars(from: element).count, 1)
