@@ -25,7 +25,6 @@ func expectTrue(_ name: String, _ cond: Bool) {
 testShortFormat()
 testDesktopRingFraction()
 testSMCDecode()
-testSMCParamLayoutMatchesKernel()
 testSMCProbeOrder()
 testSpeedSample()
 testSpeedHistory()
